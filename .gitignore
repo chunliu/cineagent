@@ -1,0 +1,61 @@
+# Operating-system and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.windsurf/
+*.swp
+*.swo
+
+# Python environments, bytecode, tests, lint and coverage
+.venv/
+venv/
+ENV/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+.eggs/
+
+# Node.js and Web build/test output
+node_modules/
+dist/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.vefaas/
+.vefaas-output/
+
+# Local credentials and keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Logs, temporary files and application-generated media/state
+*.log
+*.tmp
+outputs/
+artifacts/
+local_state/
+
+# AgentKit local state and environment-specific deployment configuration
+.agentkit/
+/agentkit.yaml
+
+# Private deployment and validation records. Keep the adjacent *.example.md
+# files in Git as reusable public templates.
+/docs/deployment-record.md
+/docs/e2e-validation.md
+/docs/_private/

@@ -1,0 +1,26 @@
+[project]
+name = "cineagentv2"
+version = "0.1.0"
+description = "AgentKit Agent Server AI short-film director with approval-gated media generation"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "agentkit-sdk-python>=0.8.0",
+    "httpx>=0.28.1",
+    "mem0ai>=1.0.0,<2",
+    "opentelemetry-api>=1.32.1,<=1.37.0",
+    "pydantic>=2.12,<3",
+    "python-dotenv>=1.2.2",
+    "starlette>=1,<2",
+    "tos>=2.8.7,<3",
+    "veadk-python>=1.0.8",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<9",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

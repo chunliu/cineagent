@@ -1,0 +1,39 @@
+# veFaaS default ignore patterns
+# Files and directories that will not be packaged and uploaded
+
+# Version control
+.git/
+.svn/
+.hg/
+
+# Python virtual environments and dependencies (installed by function runtime)
+.venv/
+site-packages/
+__pycache__/
+
+# IDE and editors
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# System files
+.DS_Store
+Thumbs.db
+
+# veFaaS CLI config
+.vefaas/
+
+# Local secrets and build inputs not needed by the uploaded bundle
+.env
+.env.*
+!.env.example
+node_modules/
+.vefaas-output/
+test/
+src/
+server/
+scripts/
+deploy/
+playwright-report/
+test-results/

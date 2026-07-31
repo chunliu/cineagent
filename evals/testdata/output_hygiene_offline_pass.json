@@ -1,0 +1,14 @@
+{
+  "evaluate_dataset_fields": {
+    "locale": {
+      "content_type": "Text",
+      "text": "en"
+    },
+    "actual_output": {
+      "content_type": "Text",
+      "text": "{\"plan\":{\"synopsis\":\"A concise three-shot mystery.\",\"shots\":[{\"scene_description\":\"An empty cinema\",\"character_description\":\"One woman in a blue coat\",\"action\":\"She enters the room\",\"shot_size\":\"wide shot\",\"camera_angle\":\"eye level\",\"camera_movement\":\"locked camera\",\"lighting\":\"cool moonlight\",\"continuity_notes\":\"Keep her position consistent\",\"storyboard_prompt\":\"16:9 cinematic opening\",\"video_prompt\":\"16:9 slow entrance\"},{\"scene_description\":\"The same empty cinema\",\"character_description\":\"The same woman in a blue coat\",\"action\":\"She notices an anomaly\",\"shot_size\":\"medium shot\",\"camera_angle\":\"eye level\",\"camera_movement\":\"slow push-in\",\"lighting\":\"the same cool moonlight\",\"continuity_notes\":\"Preserve wardrobe and screen direction\",\"storyboard_prompt\":\"16:9 cinematic middle shot\",\"video_prompt\":\"16:9 slow reveal\"},{\"scene_description\":\"The same empty cinema\",\"character_description\":\"The same woman in a blue coat\",\"action\":\"She freezes at the final reveal\",\"shot_size\":\"close-up\",\"camera_angle\":\"eye level\",\"camera_movement\":\"locked camera\",\"lighting\":\"the same cool moonlight\",\"continuity_notes\":\"End on the same character and location\",\"storyboard_prompt\":\"16:9 cinematic closing shot\",\"video_prompt\":\"16:9 unresolved ending\"}]}}"
+    }
+  },
+  "evaluate_target_output_fields": {},
+  "ext": {}
+}

@@ -1,0 +1,15 @@
+{
+  "evaluate_dataset_fields": {
+    "reference_output": {
+      "content_type": "Text",
+      "text": "{\"shot_count\":3,\"total_duration\":30}"
+    }
+  },
+  "evaluate_target_output_fields": {
+    "actual_output": {
+      "content_type": "Text",
+      "text": "{\"plan\":{\"synopsis\":\"A three-shot test story.\",\"shots\":[{\"shot_id\":\"shot_1\",\"duration_seconds\":10,\"location_id\":\"location_1\",\"scene_description\":\"Opening scene\",\"character_id\":\"character_1\",\"character_description\":\"One character\",\"action\":\"The character enters\",\"shot_size\":\"wide shot\",\"camera_angle\":\"eye level\",\"camera_movement\":\"locked camera\",\"lighting\":\"soft daylight\",\"continuity_notes\":\"Establish position\",\"storyboard_prompt\":\"16:9 opening frame\",\"video_prompt\":\"16:9 opening action\"},{\"shot_id\":\"shot_2\",\"duration_seconds\":10,\"location_id\":\"location_1\",\"scene_description\":\"Middle scene\",\"character_id\":\"character_1\",\"character_description\":\"One character\",\"action\":\"The anomaly appears\",\"shot_size\":\"medium shot\",\"camera_angle\":\"eye level\",\"camera_movement\":\"slow push-in\",\"lighting\":\"soft daylight\",\"continuity_notes\":\"Maintain position\",\"storyboard_prompt\":\"16:9 middle frame\",\"video_prompt\":\"16:9 middle action\"},{\"shot_id\":\"shot_3\",\"duration_seconds\":10,\"location_id\":\"location_1\",\"scene_description\":\"Closing scene\",\"character_id\":\"character_1\",\"character_description\":\"One character\",\"action\":\"The story ends on a hook\",\"shot_size\":\"close-up\",\"camera_angle\":\"eye level\",\"camera_movement\":\"locked camera\",\"lighting\":\"soft daylight\",\"continuity_notes\":\"Preserve character and location\",\"storyboard_prompt\":\"16:9 closing frame\",\"video_prompt\":\"16:9 closing action\"}]}}"
+    }
+  },
+  "ext": {}
+}

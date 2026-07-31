@@ -1,0 +1,51 @@
+common:
+  agent_name: cineagentv2
+  entry_point: app.py
+  description: CineAgent v2 Agent Server App
+  language: Python
+  language_version: '3.12'
+  agent_type: Agent Server App
+  dependencies_file: requirements.txt
+  runtime_envs:
+    LOGGING_LEVEL: INFO
+    DATABASE_VIKING_COLLECTION: <your-knowledge-collection>
+    DATABASE_VIKING_PROJECT: default
+    DATABASE_VIKING_REGION: cn-beijing
+    DATABASE_MEM0_PROJECT_ID: <your-mem0-project-id>
+    DATABASE_MEM0_BASE_URL: <your-mem0-base-url>
+    CINEAGENT_STATE_BACKEND: tos
+    TOS_BUCKET: <your-private-tos-bucket>
+    TOS_REGION: cn-beijing
+    TOS_ENDPOINT: tos-cn-beijing.volces.com
+    AGENTKIT_MEDIA_SANDBOX_TOOL_ID: <your-codeenv-tool-id>
+    AGENTKIT_SANDBOX_REGION: cn-beijing
+  launch_type: cloud
+launch_types:
+  cloud:
+    region: cn-beijing
+    tos_bucket: agentkit-platform-{{account_id}}
+    tos_prefix: agentkit-builds
+    image_tag: '{{timestamp}}'
+    cr_instance_name: agentkit-platform-{{account_id}}
+    cr_namespace_name: agentkit
+    cr_repo_name: cineagentv2
+    cr_auto_create_instance_type: Micro
+    cr_image_full_url: Auto
+    build_timeout: 3600
+    cp_workspace_name: agentkit-cli-workspace
+    cp_pipeline_name: cineagentv2
+    cp_pipeline_id: Auto
+    runtime_id: Auto
+    runtime_name: cineagentv2
+    runtime_role_name: <your-runtime-service-role>
+    runtime_auth_type: key_auth
+    runtime_apikey_name: <your-runtime-api-key-name>
+    runtime_apikey: ''
+    runtime_jwt_allowed_clients: []
+    runtime_endpoint: ''
+    runtime_bindings:
+      knowledge_id: <your-agentkit-knowledge-id>
+      memory_id: <your-agentkit-memory-id>
+      tool_id: <your-codeenv-tool-id>
+docker_build:
+  platform: auto

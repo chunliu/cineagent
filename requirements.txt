@@ -1,0 +1,10 @@
+# Keep aligned with pyproject.toml.
+agentkit-sdk-python==0.8.0
+veadk-python==1.0.8
+pydantic==2.12.5
+httpx==0.28.1
+python-dotenv==1.2.2
+mem0ai==1.0.11
+tos==2.8.7
+opentelemetry-api==1.37.0
+starlette==1.3.1
