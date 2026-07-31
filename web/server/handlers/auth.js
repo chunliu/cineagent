@@ -83,6 +83,7 @@ export async function getSession(request) {
       user: {
         id: session.userId,
         display_name: session.displayName || null,
+        avatar_url: session.avatarUrl || null,
       },
     });
   } catch (error) {

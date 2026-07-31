@@ -127,9 +127,21 @@ export async function exchangeAuthorizationCode(request, transaction) {
     claims.preferred_username ||
     claims.email ||
     "CineAgent user";
+  let avatarUrl;
+  if (typeof claims.picture === "string" && claims.picture.length <= 512) {
+    try {
+      const candidate = new URL(claims.picture);
+      if (candidate.protocol === "https:") {
+        avatarUrl = candidate.href;
+      }
+    } catch {
+      // Ignore malformed optional profile-picture claims.
+    }
+  }
   return {
     userId: runtimeUserId(String(claims.iss), String(claims.sub)),
     displayName: String(displayName),
+    ...(avatarUrl ? { avatarUrl } : {}),
   };
 }
 

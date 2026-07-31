@@ -16,6 +16,8 @@ const english: Record<string, string> = {
   "语言": "Language",
   "Runtime 已连接": "Runtime connected",
   "退出": "Sign out",
+  "当前用户": "Current user",
+  "打开用户菜单": "Open user menu",
   "登录失败": "Sign-in failed",
   "使用组织账号登录 CineAgent。":
     "Sign in to CineAgent with your organization account.",

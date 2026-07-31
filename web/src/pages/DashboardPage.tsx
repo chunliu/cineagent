@@ -1,6 +1,10 @@
 import { FormEvent, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 
 import { AppShell } from "../components/AppShell";
 import { StatusBadge } from "../components/StatusBadge";
@@ -19,13 +23,14 @@ function splitLines(value: string) {
 export function DashboardPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: () => api.projects(),
   });
   const [showCreate, setShowCreate] = useState(false);
-  const [showPreferences, setShowPreferences] = useState(false);
+  const showPreferences = searchParams.get("panel") === "preferences";
   const [openId, setOpenId] = useState("");
   const [error, setError] = useState("");
 
@@ -52,12 +57,6 @@ export function DashboardPage() {
             </p>
           </div>
           <div className="hero-actions">
-            <button
-              className="button ghost"
-              onClick={() => setShowPreferences(true)}
-            >
-              {t("审美偏好")}
-            </button>
             <button
               className="button primary"
               onClick={() => setShowCreate(true)}
@@ -147,10 +146,16 @@ export function DashboardPage() {
       {showPreferences && (
         <PreferencesPanel
           busy={action.isPending}
-          onClose={() => setShowPreferences(false)}
+          onClose={() => {
+            const next = new URLSearchParams(searchParams);
+            next.delete("panel");
+            setSearchParams(next, { replace: true });
+          }}
           onSubmit={async (payload) => {
             await action.mutateAsync(payload);
-            setShowPreferences(false);
+            const next = new URLSearchParams(searchParams);
+            next.delete("panel");
+            setSearchParams(next, { replace: true });
           }}
         />
       )}

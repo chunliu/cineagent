@@ -55,7 +55,11 @@ export const api = {
   session: () =>
     request<{
       authenticated: boolean;
-      user?: { id: string; display_name: string | null };
+      user?: {
+        id: string;
+        display_name: string | null;
+        avatar_url: string | null;
+      };
     }>("/api/auth/session"),
   logout: () =>
     request<{ authenticated: boolean }>("/api/auth/logout", {

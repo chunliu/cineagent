@@ -30,6 +30,21 @@ describe("BFF authentication", () => {
     expect(verifySessionToken(`${token}x`, 1001)).toBeNull();
   });
 
+  it("preserves the display name and optional avatar in a signed session", () => {
+    const token = createSessionToken(
+      {
+        userId: "user_0123456789abcdef0123456789abcdef",
+        displayName: "Test User",
+        avatarUrl: "https://identity.example/avatar.png",
+      },
+      1000,
+    );
+    expect(verifySessionToken(token, 1001)).toMatchObject({
+      displayName: "Test User",
+      avatarUrl: "https://identity.example/avatar.png",
+    });
+  });
+
   it("signs short-lived OIDC transactions and derives opaque identities", () => {
     const transaction = createOidcTransactionToken(
       {

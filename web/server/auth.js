@@ -123,10 +123,12 @@ export function createSessionToken(
   }
   const userId = identity.userId;
   const displayName = identity?.displayName;
+  const avatarUrl = identity?.avatarUrl;
   return createSignedToken({
     sid: randomBytes(16).toString("base64url"),
     userId,
     ...(displayName ? { displayName: String(displayName).slice(0, 128) } : {}),
+    ...(avatarUrl ? { avatarUrl: String(avatarUrl).slice(0, 512) } : {}),
     iat: nowSeconds,
     exp: nowSeconds + ttl,
   });
@@ -142,6 +144,10 @@ export function verifySessionToken(
       typeof value.sid !== "string" ||
       typeof value.userId !== "string" ||
       !/^user_[a-f0-9]{32}$/.test(value.userId) ||
+      (value.displayName !== undefined &&
+        typeof value.displayName !== "string") ||
+      (value.avatarUrl !== undefined &&
+        typeof value.avatarUrl !== "string") ||
       !Number.isInteger(value.iat) ||
       !Number.isInteger(value.exp) ||
       value.exp <= nowSeconds ||
