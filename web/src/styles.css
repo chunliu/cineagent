@@ -1231,6 +1231,113 @@ label {
   margin-top: 28px;
 }
 
+.background-task-center {
+  position: fixed;
+  z-index: 70;
+  top: 82px;
+  right: 24px;
+  width: min(390px, calc(100vw - 32px));
+  display: grid;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.background-task-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 26px;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  box-shadow: 0 18px 55px rgba(30, 28, 22, .18);
+  pointer-events: auto;
+}
+
+.background-task-card.running {
+  grid-template-columns: 34px minmax(0, 1fr);
+  border-top: 3px solid var(--acid);
+}
+
+.background-task-card.failed {
+  border-top: 3px solid #b33a2b;
+}
+
+.background-task-card.succeeded {
+  border-top: 3px solid #698c35;
+}
+
+.background-task-status {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--paper);
+  background: #11110f;
+  font-weight: 800;
+}
+
+.background-task-card.running .background-task-status {
+  border: 3px solid #d9d5c7;
+  border-top-color: #11110f;
+  background: transparent;
+  animation: task-spin .85s linear infinite;
+}
+
+.background-task-card.failed .background-task-status {
+  background: #b33a2b;
+}
+
+.background-task-card.succeeded .background-task-status {
+  color: #11110f;
+  background: var(--acid);
+}
+
+.background-task-copy strong {
+  display: block;
+  font-size: 14px;
+}
+
+.background-task-copy p {
+  margin: 4px 0 3px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.background-task-copy small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.background-task-actions {
+  margin-top: 9px;
+}
+
+.background-task-actions a {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.background-task-dismiss {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  font-size: 21px;
+  line-height: 1;
+}
+
+@keyframes task-spin {
+  to { transform: rotate(360deg); }
+}
+
 .loading-card {
   padding: 50px;
   text-align: center;
@@ -1317,6 +1424,12 @@ label {
   }
   .delivery-actions {
     padding: 24px;
+  }
+  .background-task-center {
+    top: 74px;
+    right: 14px;
+    left: 14px;
+    width: auto;
   }
 }
 

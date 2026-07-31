@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Link,
   useNavigate,
@@ -9,6 +9,7 @@ import {
 import { AppShell } from "../components/AppShell";
 import { StatusBadge } from "../components/StatusBadge";
 import { api } from "../lib/api";
+import { useBackgroundTasks } from "../lib/backgroundTasks";
 import { useI18n } from "../lib/i18n";
 import { stageLabels } from "../lib/stages";
 import type { AgentPayload } from "../types";
@@ -24,7 +25,7 @@ export function DashboardPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const queryClient = useQueryClient();
+  const { startTask } = useBackgroundTasks();
   const projects = useQuery({
     queryKey: ["projects"],
     queryFn: () => api.projects(),
@@ -134,12 +135,15 @@ export function DashboardPage() {
 
       {showCreate && (
         <CreateProjectPanel
-          busy={action.isPending}
           onClose={() => setShowCreate(false)}
-          onSubmit={async (payload) => {
-            const response = await action.mutateAsync(payload);
-            await queryClient.invalidateQueries({ queryKey: ["projects"] });
-            navigate(`/projects/${response.project_id}`);
+          onSubmit={(payload) => {
+            startTask({
+              payload,
+              projectId: String(payload.project_id),
+              title: t("生成导演方案"),
+            });
+            setShowCreate(false);
+            setError("");
           }}
         />
       )}
@@ -164,13 +168,11 @@ export function DashboardPage() {
 }
 
 function CreateProjectPanel({
-  busy,
   onClose,
   onSubmit,
 }: {
-  busy: boolean;
   onClose: () => void;
-  onSubmit: (payload: AgentPayload) => Promise<void>;
+  onSubmit: (payload: AgentPayload) => void;
 }) {
   const { locale, t } = useI18n();
   const [projectId, setProjectId] = useState(
@@ -201,9 +203,9 @@ function CreateProjectPanel({
           </button>
         </header>
         <form
-          onSubmit={async (event) => {
+          onSubmit={(event) => {
             event.preventDefault();
-            await onSubmit({
+            onSubmit({
               action: "create_project",
               project_id: projectId,
               content_locale: contentLocale,
@@ -282,8 +284,8 @@ function CreateProjectPanel({
             <button type="button" className="button ghost" onClick={onClose}>
               {t("取消")}
             </button>
-            <button className="button primary" disabled={busy}>
-              {busy ? t("导演构思中…") : t("生成导演方案")}
+            <button className="button primary">
+              {t("生成导演方案")}
             </button>
           </div>
         </form>

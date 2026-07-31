@@ -9,6 +9,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../lib/api";
 import { LanguageSwitcher, useI18n } from "../lib/i18n";
+import { BackgroundTaskCenter } from "./BackgroundTaskCenter";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
@@ -123,6 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main>{children}</main>
+      <BackgroundTaskCenter />
     </div>
   );
 }

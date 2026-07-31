@@ -10,6 +10,7 @@ import { AppShell } from "../components/AppShell";
 import { CostDialog } from "../components/CostDialog";
 import { StatusBadge } from "../components/StatusBadge";
 import { api, ApiError } from "../lib/api";
+import { useBackgroundTasks } from "../lib/backgroundTasks";
 import { useI18n } from "../lib/i18n";
 import {
   stageLabels,
@@ -33,6 +34,7 @@ export function ProjectPage() {
   const { t } = useI18n();
   const { projectId = "" } = useParams();
   const queryClient = useQueryClient();
+  const { startTask, isProjectRunning } = useBackgroundTasks();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [pollingExpired, setPollingExpired] = useState(false);
@@ -79,9 +81,11 @@ export function ProjectPage() {
 
   const response = projectQuery.data;
   const project = response?.project;
+  const backgroundTaskRunning = isProjectRunning(projectId);
+  const projectBusy = mutation.isPending || backgroundTaskRunning;
 
   useEffect(() => {
-    if (!project || mutation.isPending) return;
+    if (!project || projectBusy) return;
 
     let payload: AgentPayload | null = null;
     let pollKey = "";
@@ -148,7 +152,7 @@ export function ProjectPage() {
     project,
     projectId,
     response,
-    mutation.isPending,
+    projectBusy,
   ]);
 
   function requestCost(
@@ -156,6 +160,7 @@ export function ProjectPage() {
     title: string,
     description: string,
   ) {
+    if (projectBusy) return;
     setPendingCost({ payload, title, description });
   }
 
@@ -308,7 +313,9 @@ export function ProjectPage() {
               </div>
               <button
                 className="button primary"
-                disabled={!allowed.has("generate_storyboards")}
+                disabled={
+                  projectBusy || !allowed.has("generate_storyboards")
+                }
                 onClick={() =>
                   requestCost(
                     {
@@ -333,7 +340,7 @@ export function ProjectPage() {
                   project={project}
                   shot={shot}
                   allowed={allowed}
-                  busy={mutation.isPending}
+                  busy={projectBusy}
                   onAction={(payload) => mutation.mutate(payload)}
                 />
               ))}
@@ -343,6 +350,7 @@ export function ProjectPage() {
             <div className="section-footer">
               <button
                 className="button primary"
+                disabled={projectBusy}
                 onClick={() =>
                   requestCost(
                     {
@@ -383,7 +391,7 @@ export function ProjectPage() {
                       !project.video_tasks[candidate.shot_id],
                   )?.shot_id === shot.shot_id
                 }
-                busy={mutation.isPending}
+                busy={projectBusy}
                 onAction={(payload) => mutation.mutate(payload)}
                 onCost={requestCost}
               />
@@ -404,7 +412,7 @@ export function ProjectPage() {
           <DeliveryPanel
             project={project}
             allowed={allowed}
-            busy={mutation.isPending}
+            busy={projectBusy}
             onAction={async (payload) => mutation.mutateAsync(payload)}
             onCost={requestCost}
           />
@@ -415,15 +423,21 @@ export function ProjectPage() {
         open={Boolean(pendingCost)}
         title={pendingCost?.title || ""}
         description={pendingCost?.description || ""}
-        busy={mutation.isPending}
         onCancel={() => setPendingCost(null)}
-        onConfirm={async () => {
+        onConfirm={() => {
           if (!pendingCost) return;
-          try {
-            await mutation.mutateAsync(pendingCost.payload);
-            setPendingCost(null);
-          } catch {
-            // Mutation 已将安全错误写入页面。
+          const task = pendingCost;
+          const started = startTask({
+            payload: task.payload,
+            projectId,
+            title: task.title,
+          });
+          setPendingCost(null);
+          if (started) {
+            setNotice(
+              t("任务已转入后台处理。完成后会在这里提醒你。"),
+            );
+            setError("");
           }
         }}
       />

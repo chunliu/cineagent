@@ -13,6 +13,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { I18nProvider } from "../lib/i18n";
+import { BackgroundTasksProvider } from "../lib/backgroundTasks";
 import { AppShell } from "./AppShell";
 
 function CurrentLocation() {
@@ -36,18 +37,20 @@ function renderShell(
   const result = render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
-        <MemoryRouter initialEntries={["/projects/cine_test"]}>
-          <Routes>
-            <Route
-              path="*"
-              element={
-                <AppShell>
-                  <CurrentLocation />
-                </AppShell>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <BackgroundTasksProvider>
+          <MemoryRouter initialEntries={["/projects/cine_test"]}>
+            <Routes>
+              <Route
+                path="*"
+                element={
+                  <AppShell>
+                    <CurrentLocation />
+                  </AppShell>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </BackgroundTasksProvider>
       </I18nProvider>
     </QueryClientProvider>,
   );

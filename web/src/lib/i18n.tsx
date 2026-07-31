@@ -220,6 +220,16 @@ const english: Record<string, string> = {
   "请求必须是 JSON 对象": "The request must be a JSON object.",
   "不支持的 action": "Unsupported action.",
   "至少填写一项偏好": "Enter at least one preference.",
+  "后台任务": "Background tasks",
+  "后台处理中": "Running in background",
+  "任务已完成": "Task completed",
+  "任务失败": "Task failed",
+  "你可以继续浏览或处理其他项目。":
+    "You can continue browsing or work on another project.",
+  "查看项目": "View project",
+  "关闭通知": "Dismiss notification",
+  "任务已转入后台处理。完成后会在这里提醒你。":
+    "The task is running in the background. You will be notified here when it finishes.",
 };
 
 interface I18nContextValue {

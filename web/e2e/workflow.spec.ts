@@ -52,6 +52,7 @@ async function mockApi(
   onPayload?: (payload: Record<string, unknown>) => void,
   currentProject = project,
   allowedActions = ["get_project", "generate_storyboards"],
+  delayedAction?: { action: string; milliseconds: number },
 ) {
   await page.route("**/api/auth/session", (route) =>
     route.fulfill({
@@ -63,6 +64,11 @@ async function mockApi(
   await page.route("**/api/agent/action", async (route) => {
     const payload = route.request().postDataJSON();
     onPayload?.(payload);
+    if (delayedAction?.action === payload.action) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, delayedAction.milliseconds),
+      );
+    }
     if (payload.action === "get_project_asset_download") {
       return route.fulfill({
         status: 200,
@@ -112,6 +118,33 @@ async function mockApi(
     });
   });
 }
+
+test("moves a paid long-running request into the background", async ({
+  page,
+}) => {
+  await mockApi(
+    page,
+    undefined,
+    project,
+    ["get_project", "generate_storyboards"],
+    { action: "generate_storyboards", milliseconds: 900 },
+  );
+  await page.goto("/projects/cine_ui_smoke_01");
+
+  await page.getByRole("button", { name: "生成分镜" }).click();
+  await page.getByRole("button", { name: "确认并继续" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "生成三张分镜" }),
+  ).not.toBeVisible();
+  await expect(page.getByText("后台处理中")).toBeVisible();
+  await page.getByRole("link", { name: "返回项目列表" }).click();
+  await expect(
+    page.getByRole("heading", { name: "你的短片项目" }),
+  ).toBeVisible();
+  await expect(page.getByText("任务已完成")).toBeVisible();
+  await expect(page.getByRole("link", { name: "查看项目" })).toBeVisible();
+});
 
 test("restores a project and requires explicit image-cost approval", async ({
   page,
@@ -243,7 +276,13 @@ test("defaults a new project's content language to the UI locale", async ({
   page,
 }) => {
   const payloads: Record<string, unknown>[] = [];
-  await mockApi(page, (payload) => payloads.push(payload));
+  await mockApi(
+    page,
+    (payload) => payloads.push(payload),
+    project,
+    ["get_project", "generate_storyboards"],
+    { action: "create_project", milliseconds: 900 },
+  );
   await page.goto("/");
   await page.getByLabel("语言").selectOption("en");
   await page.getByRole("button", { name: "+ New short film" }).click();
@@ -259,6 +298,9 @@ test("defaults a new project's content language to the UI locale", async ({
     .getByRole("button", { name: "Generate director plan" })
     .click();
 
+  await expect(page.getByLabel("New short film")).not.toBeVisible();
+  await expect(page.getByText("Running in background")).toBeVisible();
+
   await expect
     .poll(() =>
       payloads.find((payload) => payload.action === "create_project"),
@@ -268,4 +310,9 @@ test("defaults a new project's content language to the UI locale", async ({
       content_locale: "en",
       response_locale: "en",
     });
+  await expect(page.getByText("Task completed")).toBeVisible();
+  await expect(page.getByRole("link", { name: "View project" })).toHaveAttribute(
+    "href",
+    "/projects/cine_english_ui_test",
+  );
 });
