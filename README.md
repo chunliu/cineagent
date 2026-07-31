@@ -236,8 +236,7 @@ uv run python -m evals.scripts.validate_dataset
 
 ## 许可证
 
-本仓库当前尚未包含开源许可证。正式公开前，仓库所有者需要选择并添加
-`LICENSE`；在此之前，不应假定源码已经获得开源使用、修改或再分发授权。
+CineAgent 采用 [MIT License](LICENSE) 发布。
 
 ## 进一步阅读
 
