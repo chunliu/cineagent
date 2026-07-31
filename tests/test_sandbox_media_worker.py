@@ -154,6 +154,50 @@ def test_assemble_video_writes_content_addressed_result(
     )
 
 
+def test_assemble_video_records_local_size_before_tos_copy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inputs = [
+        "clips/shot_1-1111111111111111.mp4",
+        "clips/shot_2-2222222222222222.mp4",
+        "clips/shot_3-3333333333333333.mp4",
+    ]
+    input_paths = {
+        _make_clip(tmp_path, Path(value).name).resolve()
+        for value in inputs
+    }
+
+    def fake_probe(path: Path) -> dict:
+        if path.resolve() in input_paths:
+            return _input_probe()
+        return _output_probe()
+
+    def fake_run(command: list[str]) -> CompletedProcess[str]:
+        Path(command[-1]).write_bytes(b"assembled-video")
+        return CompletedProcess(command, 0, "", "")
+
+    def delayed_tos_copy(
+        _source: Path,
+        destination: Path,
+        _sha256: str,
+    ) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"")
+
+    monkeypatch.setattr(worker, "probe_media", fake_probe)
+    monkeypatch.setattr(worker, "run_checked", fake_run)
+    monkeypatch.setattr(worker, "_copy_if_needed", delayed_tos_copy)
+
+    result = worker.assemble_video(
+        "cine_test_project",
+        inputs,
+        workspace=tmp_path,
+    )
+
+    assert result["output"]["size_bytes"] == len(b"assembled-video")
+
+
 def test_archive_video_artifacts_uses_job_file_and_cleans_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

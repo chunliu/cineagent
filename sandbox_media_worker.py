@@ -622,6 +622,7 @@ def assemble_video(
 
         media = validate_final_media(probe_media(temporary_output))
         output_sha256 = sha256_file(temporary_output)
+        output_size_bytes = temporary_output.stat().st_size
         output_name = f"{project_id}-{output_sha256[:16]}.mp4"
         output_relative = PurePosixPath("final") / output_name
         output_path = workspace / Path(*output_relative.parts)
@@ -635,7 +636,7 @@ def assemble_video(
         "output": {
             "path": output_relative.as_posix(),
             "sha256": output_sha256,
-            "size_bytes": output_path.stat().st_size,
+            "size_bytes": output_size_bytes,
             "content_type": "video/mp4",
             "media": media,
         },

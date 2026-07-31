@@ -2,11 +2,24 @@ import json
 
 import pytest
 
+import assembly_workflow
 from assembly_workflow import (
     AssemblyWorkflowError,
+    _recover_assembly_from_tos,
     build_assembly_command,
     parse_worker_result,
     project_user_session_id,
+    refresh_assembly,
+)
+from domain_models import (
+    AssemblyTaskRecord,
+    AssemblyTaskStatus,
+    ProjectStage,
+    ProjectState,
+    StoredArtifactRef,
+)
+from sandbox_command_client import (
+    SandboxCommandError,
 )
 
 
@@ -89,3 +102,149 @@ def test_parse_worker_result_rejects_cross_project_output() -> None:
                 }
             ),
         )
+
+
+def _running_assembly_state() -> ProjectState:
+    task = AssemblyTaskRecord(
+        tool_id="t-test",
+        user_session_id="session-test",
+        task_id="task-test",
+        worker_path="worker/worker.py",
+        status=AssemblyTaskStatus.RUNNING,
+    )
+    return ProjectState.model_construct(
+        project_id="cine_recovery_test",
+        stage=ProjectStage.VIDEOS_READY,
+        assembly_task=task,
+        clip_refs={
+            "shot_1": StoredArtifactRef(
+                tos_uri=(
+                    "tos://cineagent-test/"
+                    "cineagentv2/projects/cine_recovery_test/"
+                    "clips/shot_1-aaaaaaaaaaaaaaaa.mp4"
+                ),
+                sha256="a" * 64,
+                size_bytes=100,
+                content_type="video/mp4",
+            )
+        },
+        last_error="old error",
+    )
+
+
+def test_recover_assembly_repairs_zero_size_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _running_assembly_state()
+    prefix = "cineagentv2/projects/cine_recovery_test/"
+    manifest_key = (
+        prefix + "final/cine_recovery_test-bbbbbbbbbbbbbbbb.json"
+    )
+    manifest = {
+        "schema_version": 1,
+        "project_id": "cine_recovery_test",
+        "status": "succeeded",
+        "output": {
+            "path": (
+                "final/cine_recovery_test-"
+                "bbbbbbbbbbbbbbbb.mp4"
+            ),
+            "sha256": "b" * 64,
+            "size_bytes": 0,
+            "content_type": "video/mp4",
+        },
+    }
+    written: dict[str, object] = {}
+
+    monkeypatch.setattr(
+        assembly_workflow,
+        "list_tos_object_keys",
+        lambda **_kwargs: ([manifest_key], None),
+    )
+    monkeypatch.setattr(
+        assembly_workflow,
+        "read_tos_json_object_if_exists",
+        lambda *_args, **_kwargs: manifest,
+    )
+    monkeypatch.setattr(
+        assembly_workflow,
+        "verify_tos_object",
+        lambda *_args, **_kwargs: 1234,
+    )
+    monkeypatch.setattr(
+        assembly_workflow,
+        "write_tos_json_object",
+        lambda key, payload, **_kwargs: written.update(
+            {"key": key, "payload": payload}
+        ),
+    )
+    monkeypatch.setattr(
+        assembly_workflow,
+        "_checkpoint",
+        lambda current, _state_dir: current,
+    )
+
+    recovered = _recover_assembly_from_tos(state, "unused")
+
+    assert recovered is not None
+    assert recovered.stage is ProjectStage.ASSEMBLED
+    assert recovered.assembly_task is not None
+    assert (
+        recovered.assembly_task.status
+        is AssemblyTaskStatus.SUCCEEDED
+    )
+    assert recovered.assembly_task.output_size_bytes == 1234
+    assert recovered.last_error is None
+    assert written["key"] == manifest_key
+    assert written["payload"]["output"]["size_bytes"] == 1234
+
+
+def test_missing_sandbox_task_becomes_retryable_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _running_assembly_state()
+
+    class MissingTaskClient:
+        def view(self, **_kwargs: object) -> object:
+            raise SandboxCommandError(
+                "ViewAsyncCommand failed: 404: Session not found",
+                error_code="OperationFailed",
+            )
+
+    monkeypatch.setattr(
+        assembly_workflow,
+        "_load_ready_project",
+        lambda *_args, **_kwargs: state,
+    )
+    monkeypatch.setattr(
+        assembly_workflow,
+        "load_project_state",
+        lambda *_args, **_kwargs: state,
+    )
+    monkeypatch.setattr(
+        assembly_workflow,
+        "_recover_assembly_from_tos",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        assembly_workflow,
+        "_checkpoint",
+        lambda current, _state_dir: current,
+    )
+
+    failed = refresh_assembly(
+        state.project_id,
+        state_dir="unused",
+        client=MissingTaskClient(),  # type: ignore[arg-type]
+    )
+
+    assert failed.assembly_task is not None
+    assert (
+        failed.assembly_task.status
+        is AssemblyTaskStatus.FAILED
+    )
+    assert failed.assembly_task.error is not None
+    assert (
+        failed.assembly_task.error.code
+        == "SandboxTaskNotFound"
+    )

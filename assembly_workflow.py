@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shlex
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -28,9 +29,13 @@ from sandbox_command_client import (
     SandboxCommandError,
 )
 from tos_assets import (
+    TosAssetError,
+    list_tos_object_keys,
     parse_tos_uri,
     publish_project_worker,
+    read_tos_json_object_if_exists,
     verify_tos_object,
+    write_tos_json_object,
 )
 from observability import log_event, observed_operation
 
@@ -45,6 +50,14 @@ logger = logging.getLogger(__name__)
 
 class AssemblyWorkflowError(RuntimeError):
     """Project-level Sandbox assembly workflow failed."""
+
+
+def _sandbox_task_not_found(error: SandboxCommandError) -> bool:
+    message = str(error).lower()
+    return (
+        error.error_code in {"NotFound", "ResourceNotFound"}
+        or ("404" in message and "not found" in message)
+    )
 
 
 @dataclass(frozen=True)
@@ -406,7 +419,7 @@ def parse_worker_result(
         or not isinstance(sha256, str)
         or len(sha256) != 64
         or not isinstance(size_bytes, int)
-        or size_bytes <= 0
+        or size_bytes < 0
     ):
         raise AssemblyWorkflowError(
             "Worker 输出清单字段不完整或非法"
@@ -472,8 +485,24 @@ def apply_async_result(
 
     first_clip = next(iter(state.clip_refs.values()))
     bucket, _ = parse_tos_uri(first_clip.tos_uri)
-    verify_tos_object(bucket, prefix + output_path)
+    actual_size_bytes = verify_tos_object(
+        bucket,
+        prefix + output_path,
+        expected_sha256=output_info["sha256"],
+        expected_size_bytes=(
+            output_info["size_bytes"]
+            if output_info["size_bytes"] > 0
+            else None
+        ),
+    )
     verify_tos_object(bucket, prefix + manifest_path)
+    if output_info["size_bytes"] != actual_size_bytes:
+        output_info["size_bytes"] = actual_size_bytes
+        write_tos_json_object(
+            prefix + manifest_path,
+            payload,
+            artifact_kind="assembly-manifest",
+        )
 
     state.assembly_task = task.model_copy(
         update={
@@ -482,7 +511,7 @@ def apply_async_result(
             "output_path": output_path,
             "manifest_path": manifest_path,
             "output_sha256": output_info["sha256"],
-            "output_size_bytes": output_info["size_bytes"],
+            "output_size_bytes": actual_size_bytes,
             "error": None,
         }
     )
@@ -490,6 +519,112 @@ def apply_async_result(
     state.stage = ProjectStage.ASSEMBLED
     state.last_error = None
     return state
+
+
+def _recover_assembly_from_tos(
+    state: ProjectState,
+    state_dir: str | Path,
+) -> ProjectState | None:
+    task = state.assembly_task
+    if task is None or not state.clip_refs:
+        return None
+
+    prefix = PROJECT_TOS_PREFIX.format(
+        project_id=state.project_id
+    )
+    final_prefix = prefix + "final/"
+    manifest_keys, _next_token = list_tos_object_keys(
+        prefix=final_prefix,
+        max_keys=100,
+    )
+    candidates: list[tuple[dict[str, Any], str, int]] = []
+    first_clip = next(iter(state.clip_refs.values()))
+    bucket, _ = parse_tos_uri(first_clip.tos_uri)
+
+    for manifest_key in sorted(manifest_keys):
+        if not manifest_key.endswith(".json"):
+            continue
+        try:
+            payload = read_tos_json_object_if_exists(
+                manifest_key,
+                require_integrity_metadata=False,
+            )
+            if not isinstance(payload, dict):
+                continue
+            payload["manifest_path"] = manifest_key.removeprefix(
+                prefix
+            )
+            parsed = parse_worker_result(
+                state.project_id,
+                json.dumps(payload),
+            )
+            output = parsed["output"]
+            output_path = output["path"]
+            sha256 = output["sha256"]
+            filename = PurePosixPath(output_path).name
+            if (
+                re.fullmatch(r"[0-9a-f]{64}", sha256) is None
+                or sha256[:16] not in filename
+            ):
+                continue
+            actual_size = verify_tos_object(
+                bucket,
+                prefix + output_path,
+                expected_sha256=sha256,
+            )
+            if actual_size <= 0:
+                continue
+            candidates.append(
+                (parsed, manifest_key, actual_size)
+            )
+        except (
+            AssemblyWorkflowError,
+            TosAssetError,
+            ValueError,
+        ):
+            continue
+
+    if len(candidates) != 1:
+        return None
+
+    payload, manifest_key, actual_size = candidates[0]
+    output = payload["output"]
+    output["size_bytes"] = actual_size
+    manifest_path = manifest_key.removeprefix(prefix)
+    payload["manifest_path"] = manifest_path
+    write_tos_json_object(
+        manifest_key,
+        payload,
+        artifact_kind="assembly-manifest",
+    )
+
+    now = _utc_now()
+    state.assembly_task = task.model_copy(
+        update={
+            "status": AssemblyTaskStatus.SUCCEEDED,
+            "updated_at": now,
+            "output_path": output["path"],
+            "manifest_path": manifest_path,
+            "output_sha256": output["sha256"],
+            "output_size_bytes": actual_size,
+            "error": None,
+        }
+    )
+    state.final_video_ref = (
+        f"tos://{bucket}/{prefix}{output['path']}"
+    )
+    state.stage = ProjectStage.ASSEMBLED
+    state.last_error = None
+    checkpoint = _checkpoint(state, state_dir)
+    log_event(
+        logger,
+        "assembly.recovered.from_tos",
+        project_id=checkpoint.project_id,
+        task_id=task.task_id,
+        output_path=output["path"],
+        output_size_bytes=actual_size,
+    )
+    return checkpoint
 
 
 def refresh_assembly(
@@ -521,6 +656,38 @@ def refresh_assembly(
                 task_id=task.task_id,
             )
     except SandboxCommandError as exc:
+        if _sandbox_task_not_found(exc):
+            latest = load_project_state(
+                project_id,
+                state_dir=state_dir,
+            )
+            recovered = _recover_assembly_from_tos(
+                latest,
+                state_dir,
+            )
+            if recovered is not None:
+                return recovered
+            current_task = latest.assembly_task
+            if current_task is None:
+                raise AssemblyWorkflowError(
+                    "项目拼接任务状态已发生变化"
+                ) from exc
+            error = AssemblyTaskError(
+                code="SandboxTaskNotFound",
+                message=(
+                    "Sandbox 中不存在该拼接任务，"
+                    "且未发现唯一的合法最终产物，可以安全地重新提交"
+                ),
+            )
+            latest.assembly_task = current_task.model_copy(
+                update={
+                    "status": AssemblyTaskStatus.FAILED,
+                    "updated_at": _utc_now(),
+                    "error": error,
+                }
+            )
+            latest.last_error = error.message
+            return _checkpoint(latest, state_dir)
         state.last_error = str(exc)
         _checkpoint(state, state_dir)
         raise AssemblyWorkflowError(str(exc)) from exc

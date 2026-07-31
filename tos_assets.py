@@ -412,7 +412,7 @@ def verify_tos_object(
     *,
     expected_sha256: str | None = None,
     expected_size_bytes: int | None = None,
-) -> None:
+) -> int:
     client, configured_bucket = _load_tos_client()
     if bucket != configured_bucket:
         raise TosAssetError(
@@ -455,6 +455,7 @@ def verify_tos_object(
             raise TosAssetError(
                 "TOS 对象 SHA-256 与 ProjectState 不一致"
             )
+    return int(head.content_length)
 
 
 def download_tos_object(
@@ -570,6 +571,7 @@ def read_tos_json_object_if_exists(
     object_key: str,
     *,
     max_bytes: int = 1024 * 1024,
+    require_integrity_metadata: bool = True,
 ) -> dict[str, Any] | None:
     """读取当前配置 Bucket 中的 JSON；对象不存在时返回 None。"""
 
@@ -621,12 +623,13 @@ def read_tos_json_object_if_exists(
         raise TosAssetError("TOS JSON 对象超过大小限制")
     metadata = getattr(head, "meta", {}) or {}
     expected_sha256 = metadata.get("cineagent-sha256")
-    if (
-        not isinstance(expected_sha256, str)
-        or re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is None
-        or hashlib.sha256(content).hexdigest() != expected_sha256
-    ):
-        raise TosAssetError("TOS JSON 对象完整性校验失败")
+    if require_integrity_metadata:
+        if (
+            not isinstance(expected_sha256, str)
+            or re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is None
+            or hashlib.sha256(content).hexdigest() != expected_sha256
+        ):
+            raise TosAssetError("TOS JSON 对象完整性校验失败")
     try:
         payload = json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
