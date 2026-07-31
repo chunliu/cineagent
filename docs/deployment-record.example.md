@@ -1,4 +1,4 @@
-# CineAgent v2 部署记录模板
+# CineAgent 部署记录模板
 
 > 复制为 `deployment-record.md` 后填写。实际记录已被 `.gitignore`
 > 排除，不要把资源 ID、账号、Endpoint、镜像地址或凭据提交到公开仓库。

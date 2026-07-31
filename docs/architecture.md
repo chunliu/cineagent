@@ -1,62 +1,174 @@
-# CineAgent v2 架构
+# CineAgent 架构与关键概念
 
-## 双接口、单业务核心
+本文面向第一次接触 AgentKit、veADK 或 CineAgent 的读者，解释系统为什么
+这样拆分，以及一次请求如何从浏览器走到最终 MP4。
+
+## 1. 产品边界
+
+CineAgent 是“受控的短片制作工作流”，不是一个收到 Prompt 后立即返回
+视频的同步接口。它需要协调：
+
+- 大语言模型生成结构化导演方案；
+- 图片模型生成可人工审核的故事板；
+- 视频模型执行分钟级异步任务；
+- 人工逐镜批准或驳回；
+- Sandbox 处理大文件、FFprobe 与 FFmpeg；
+- TOS 保存跨请求、跨实例可恢复的状态和资产。
+
+因此 Agent 的主要价值是**理解意图和编排工具**；状态机的主要价值是
+**阻止越权、重复收费和虚假成功**。
+
+## 2. 产品与框架的分工
+
+### AgentKit
+
+火山引擎的 Agent 运行与运营平台。本项目使用它托管 Runtime，并连接
+Knowledge、Memory、CodeEnv Sandbox、Trace 和评测能力。
+
+### veADK
+
+Python Agent 开发框架。本项目用它定义导演 Agent、Instruction、Runner、
+Session、Tool 和结构化输出。它运行在 AgentKit Runtime 内，但也可以本地
+启动。
+
+### AgentkitAgentServerApp
+
+AgentKit SDK 提供的标准 Agent Server 封装。它把 veADK Agent 暴露为
+Studio/ADK 可识别的 Session、SSE、A2A 和 `/invoke` 协议，并支持原生
+Tool Confirmation。
+
+### 方舟、TOS、UserPool、veFaaS
+
+这些是被工作流调用的云产品：
+
+- 方舟提供文本、图片和视频模型；
+- TOS 保存状态与媒体；
+- UserPool 提供 OIDC 用户登录；
+- veFaaS 托管 Web 静态文件和 BFF；
+- API Gateway 提供公网 HTTPS 入口。
+
+## 3. 总体组件图
 
 ```mermaid
-flowchart LR
-    Studio["veADK Studio / ADK / A2A"] --> AS["AgentkitAgentServerApp"]
-    Eval["AgentKit Online Evaluation"] --> AS
-    UserPool["UserPool / External IdP"] --> Browser["浏览器"]
-    Browser --> APIG["API Gateway"]
-    APIG --> Web["veFaaS Web Application"]
-    Web --> Static["React dist / SPA fallback"]
+flowchart TB
+    subgraph Clients["客户端"]
+      Studio["veADK Studio / ADK / A2A"]
+      Browser["React Web UI"]
+    end
+
+    IdP["UserPool / 外部 IdP"] --> Browser
+    Browser --> Gateway["API Gateway"]
+    Gateway --> Web["veFaaS Node Web Application"]
+    Web --> Static["React SPA"]
     Web --> BFF["同域 BFF"]
-    BFF --> API["POST /actions/invoke"]
-    AS --> Tool["execute_cineagent_action"]
+
+    Studio --> Server["AgentkitAgentServerApp"]
+    BFF --> Actions["POST /actions/invoke"]
+    Server --> Tool["execute_cineagent_action"]
     Tool --> Core["ActionService"]
-    API --> Core
+    Actions --> Core
+
     Core --> Director["veADK Director Agent"]
-    Director --> KB["Knowledge"]
-    Director --> Mem0["Mem0"]
-    Core --> Ark["方舟图片/视频"]
-    Core --> TOS["TOS v2 Prefix"]
+    Director --> Model["方舟文本模型"]
+    Director --> Knowledge["AgentKit Knowledge"]
+    Director --> Memory["Mem0"]
+    Core --> Image["方舟图片模型"]
+    Core --> Video["方舟异步视频模型"]
+    Core --> Store["ProjectStore"]
+    Store --> TOS["私有 TOS"]
     Core --> Sandbox["CodeEnv Sandbox"]
     Sandbox <--> TOS
+    Sandbox --> FFmpeg["FFmpeg / FFprobe"]
 ```
 
-`ActionService` 是唯一业务事实来源，负责 Pydantic 校验、项目所有权、
-状态机、人工审核、费用门禁、异步任务、TOS 和报告。Agent Server 只负责
-会话协议、Tool 调用、SSE、A2A 与原生确认。
+## 4. 双接口、单业务核心
 
-veFaaS Web Application 是无状态 Native Node.js 20 服务。它同时提供 React
-静态资源和 `/api/*` BFF，因此登录 Cookie、Origin 校验与 Runtime 调用
-保持同源；项目状态仍全部位于 Runtime/TOS，不依赖函数实例本地磁盘。
+### 标准 Agent Server
 
-## 身份和确认
+面向 veADK Studio、ADK 客户端、SSE、A2A 和 AgentKit 在线评测：
 
-- `/actions/invoke` 从受信任请求头读取 `user_id`、`session_id`。
-- Web 使用 OIDC Authorization Code + PKCE；BFF 校验 UserPool ID Token
-  后，将 `issuer + sub` 哈希成稳定的 `user_<32 hex>`，不在 Cookie 或
-  Runtime 中保存原始 `sub`。
-- Token Endpoint 使用 `client_secret_post`，请求限制为 10 秒；ID Token
-  必须通过 UserPool JWKS 的签名非抵赖校验，以及 issuer、audience、
-  nonce 和时效校验，才能建立本地 Session。
-- OIDC Client Secret、Runtime API Key 和 Session Secret 只存在于 veFaaS
-  运行时环境；浏览器仅持有 HttpOnly 签名 Session Cookie。
-- Agent Tool 从 `ToolContext.user_id` 和 `ToolContext.session.id` 读取
-  身份；Tool 参数中的身份、Runtime 地址和 Authorization 一律拒绝。
-- 图片、视频、Sandbox 归档和拼接先调用
-  `ToolContext.request_confirmation`。
-- 恢复执行时确认 Payload 必须与原 Action 和参数完全一致；不一致时拒绝。
-- Web API 仍使用字面量 `confirm_cost=true` 或
-  `confirm_sandbox_cost=true`，由 BFF 的逐次确认框产生。
+- `GET /list-apps`
+- `GET /apps/{app_name}/app-info`
+- `POST /apps/{app_name}/users/{user_id}/sessions`
+- `POST /run`
+- `POST /run_sse`
+- `POST /invoke`
+- A2A Agent Card 与 JSON-RPC
 
-## 状态与资产隔离
+根 Agent 通过 `execute_cineagent_action` 调用业务能力。付费 Tool 在执行前
+使用原生 Tool Confirmation。
 
-v2 不迁移 v1 数据。即使 `project_id` 相同，对象路径也完全不同：
+### 确定性 Action API
+
+面向 Web UI 和自动化：
+
+```http
+POST /actions/invoke
+Content-Type: application/json
+user_id: <verified-owner-id>
+session_id: <request-session-id>
+```
+
+Action API 返回稳定 JSON，不依赖自然语言解析。它负责：
+
+- Pydantic 输入输出校验；
+- 项目所有权和用户隔离；
+- 状态转换与乐观并发控制；
+- 人工审核与费用门禁；
+- 异步任务提交、查询和恢复；
+- 资产下载授权、Manifest 和报告。
+
+`ActionService` 是两类接口共同使用的唯一业务事实来源。Web BFF 不能把
+Agent Server 的流式 `/invoke` 当作 Action API。
+
+## 5. 一次 Web 请求如何流转
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant W as React UI
+    participant B as veFaaS BFF
+    participant R as AgentKit Runtime
+    participant S as TOS ProjectState
+
+    U->>W: 点击允许的操作
+    W->>B: POST /api/agent/action
+    B->>B: 校验 Cookie、Origin 和 Zod Schema
+    B->>R: /actions/invoke + 受信任身份头
+    R->>S: 读取状态与 state_version
+    R->>R: 校验所有权、阶段、费用确认
+    R->>S: 条件写入新状态
+    R-->>B: JSON + allowed_actions
+    B-->>W: 安全响应
+    W->>W: 重新渲染并决定是否轮询
+```
+
+浏览器不能覆盖 `user_id`、`session_id`、Runtime Endpoint 或鉴权头。
+BFF 为每个请求生成可关联 Trace 的 Session ID。
+
+## 6. 状态、Session 与 Memory
+
+这三个概念用途不同：
+
+| 概念 | 保存什么 | 生命周期 |
+|---|---|---|
+| ProjectState | Brief、Shot、审核、任务 ID、资产引用、阶段 | 项目全生命周期 |
+| Agent Session | 对话上下文和 Tool 调用上下文 | 一段对话 |
+| Mem0 | 用户跨项目审美偏好 | 跨会话、跨项目 |
+
+项目资产绝不能写入长期 Memory。Agent Server Session 丢失时，对话历史可能
+消失，但项目仍能通过 `project_id` 从 TOS 恢复。
+
+本地默认使用进程内 SessionStore。多副本正式环境应配置
+`CINEAGENT_SESSION_DB_URL`，使用独立 PostgreSQL/MySQL 数据库。
+
+## 7. 项目状态和对象布局
+
+项目状态使用 `state_version` 与 TOS ETag 条件写入，避免两个请求互相覆盖。
+对象逻辑布局如下；实际根 Prefix 由实现和部署配置决定，客户端不应拼接：
 
 ```text
-tos://<bucket>/cineagentv2/projects/<project_id>/
+<project-root>/<project_id>/
 ├── state/project.json
 ├── storyboards/
 ├── clips/
@@ -67,48 +179,11 @@ tos://<bucket>/cineagentv2/projects/<project_id>/
 └── reports/
 ```
 
-项目状态采用 `state_version` 和 TOS ETag 条件写入，防止多实例覆盖。每个
-项目的 Sandbox Session 为：
+每个项目使用独立 Sandbox Session，并只挂载自己的 TOS Prefix。Runtime
+只编排和读写小型 JSON；大文件下载、校验、上传和 FFmpeg 都在 Sandbox
+执行。
 
-```text
-cineagentv2-media-<project-id>-tos-v1
-```
-
-Session 只挂载该项目的 v2 Prefix。Runtime 不下载、上传或 FFmpeg
-处理中大型媒体。
-
-TOS 客户端按以下顺序取得凭据：
-
-1. 本地或托管环境中的显式 `TOS_ACCESS_KEY` / `TOS_SECRET_KEY`；
-2. 平台注入的 Volcengine 临时凭据；
-3. `RUNTIME_IAM_ROLE_TRN` 对应的实例角色凭据提供器。
-
-显式凭据仅保存于本地受忽略的 `.env` 和 Runtime 托管环境，不能进入
-镜像源码、Git、日志或响应。若未来为 Runtime Role 补齐最小 TOS 数据面
-权限，可移除静态 TOS 凭据而无需改动业务接口。
-
-## Agent Server Session
-
-本地默认使用独立进程内 `ShortTermMemory`。设置
-`CINEAGENT_SESSION_DB_URL` 后改用 veADK `DatabaseSessionService`，用于
-正式多副本 Runtime。该数据库只保存 Agent Server 对话 Session；项目
-状态仍以 TOS `ProjectState` 为准。
-
-## 在线评测
-
-AgentKit 平台对标准 Agent Runtime 发起 `evaluate_director_plan` 请求。
-根 Agent 的前置回调识别该 Action，直接调用生产 Director Agent 并返回
-紧凑 JSON，不经过协调 Agent 的二次自然语言生成。评测不会创建项目、
-图片、视频、TOS 媒体或 Sandbox 任务。
-
-DirectorPlan 首次结构校验失败时允许一次有界修复重试，要求重新生成完整
-三镜头对象。第二次仍失败则返回安全的 422，不会把不完整结果写入项目或
-评测集。
-
-本地 `project_evaluation.py` 继续负责真实交付验证，包括审批顺序、视频
-任务、TOS 哈希、Sandbox 拼接、最终媒体规格和 Manifest 敏感信息扫描。
-
-## 状态机
+## 8. 状态机和 allowed_actions
 
 ```mermaid
 stateDiagram-v2
@@ -118,8 +193,41 @@ stateDiagram-v2
     storyboards_ready --> storyboards_approved: approve all
     storyboards_approved --> videos_submitted: submit video tasks
     videos_submitted --> videos_ready: archive all clips
-    videos_ready --> assembled: Sandbox assemble
+    videos_ready --> assembled: submit / refresh assembly
     assembled --> assembled: report / download
 ```
 
-客户端不能从 `stage` 自行推测可执行操作，必须使用 `allowed_actions`。
+服务端同时检查项目阶段、单个异步任务状态、资产完整性和外部资源状态，
+然后返回 `allowed_actions`。UI 只根据该字段启用操作。若服务端返回 409，
+客户端重新读取项目，而不是盲目重试写操作。
+
+## 9. 人工审核与费用安全
+
+- 故事板未全部批准时，视频 Action 不会出现在 `allowed_actions`；
+- 图片、视频和 Sandbox 操作分别确认，不保存全局授权；
+- Agent Server 使用 Tool Confirmation；
+- Web 使用确认对话框产生本次请求的字面量 `true`；
+- 恢复 Tool 执行时，确认 Payload 必须与原参数完全一致；
+- `queued`、`running` 和前端轮询超时都不能解释为失败或成功。
+
+## 10. 可观测性
+
+Runtime 使用 OpenTelemetry 自定义 Span 和结构化日志。建议至少记录：
+
+- action、project ID、user ID 的非敏感标识；
+- stage、task status、耗时和错误码；
+- Runtime、模型、Knowledge、Memory、Sandbox 的调用层级；
+- BFF request ID 与 Runtime session ID 的关联。
+
+日志不得包含 API Key、AK/SK、Cookie、Client Secret、模型临时 URL 或
+预签名 URL。
+
+## 11. 评测边界
+
+AgentKit 在线/离线评测用于衡量 DirectorPlan 的结构、Brief 对齐、叙事、
+连续性和安全性。评测 Action 是无副作用的：不会创建项目、图片、视频、
+TOS 媒体或 Sandbox 任务。
+
+本地 `project_evaluation.py` 验证真实交付，包括审批顺序、任务状态、TOS
+哈希、媒体规格和 Manifest 安全。模型评测与交付验证关注的问题不同，必须
+同时保留。

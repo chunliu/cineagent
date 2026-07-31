@@ -1,31 +1,38 @@
-# CineAgent 视频产物与 Sandbox 媒体流程
+# CineAgent 媒体流水线
 
-## 目标与职责边界
+本文解释故事板、视频、TOS、Sandbox 和 FFmpeg 如何协作。重点是异步状态、
+大文件边界和可恢复性。
 
-方舟视频模型返回的是异步任务和短期结果 URL。CineAgent 不在 AgentKit
-Runtime 中下载、校验或上传视频，而是把这些工作交给绑定的 CodeEnv
-Sandbox：
+## 职责边界
 
-- Runtime：编排、费用门禁、小型 job 与 ProjectState 读写；
-- Sandbox：下载视频和尾帧、FFprobe 校验、计算哈希、写入 TOS；
-- TOS：项目状态和所有持久媒体的事实来源；
-- FFmpeg/FFprobe：只安装在 Sandbox，不安装在 Runtime 镜像。
+方舟视频模型返回异步任务和短期结果 URL。CineAgent 不在 Runtime 中下载
+或处理大型媒体：
+
+| 组件 | 职责 |
+|---|---|
+| Runtime | 审核/费用门禁、任务编排、ProjectState、小型 Job JSON |
+| 方舟 | 图片生成和异步视频生成 |
+| Sandbox | 下载、FFprobe、哈希、归档、FFmpeg 拼接 |
+| TOS | 项目状态和持久媒体的事实来源 |
+| Web | 展示状态和预览，不持久化临时 URL |
+
+FFmpeg/FFprobe 只需要安装在 Sandbox，不需要放入 Runtime 镜像。
 
 ## 项目级 TOS Mount
 
-所有项目共用同一个 Sandbox Tool，但每个项目使用独立 Session：
+所有项目可以共用一个 CodeEnv Tool，但每个项目使用独立 Sandbox Session，
+且只挂载自己的对象 Prefix：
 
 ```text
-Session ID: cineagentv2-media-<project-id>-tos-v1
-BucketPath: /cineagentv2/projects/<project_id>/
+Session ID: <media-session-prefix>-<project-id>
+BucketPath: /<project-root>/<project-id>/
 LocalMountPath: /home/gem/workspace
 ```
 
-Runtime 在提交异步命令前调用 Session API，显式创建或校验以上挂载。
-不能依赖 `AsyncExecCommand` 隐式创建 Session，因为隐式会话可能没有
-TOS Mount。
+Runtime 在提交命令前显式创建或校验 Mount。不能依赖异步命令隐式创建
+Session，因为隐式会话可能没有 TOS Mount。
 
-挂载后的目录结构：
+挂载目录：
 
 ```text
 /home/gem/workspace/
@@ -37,127 +44,123 @@ TOS Mount。
 └── reports/
 ```
 
-## Step 1：提交视频生成任务
+## 1. 故事板生成与审核
 
-故事板全部批准后，按 `shot_1 → shot_2 → shot_3` 顺序调用
-`submit_video_task`。该 Action 会产生视频模型费用，必须传入
-`confirm_cost: true`。
+`generate_storyboards` 为三个 Shot 调用图片模型。它是付费操作，必须确认。
+图片写入 TOS 后，项目进入 `storyboards_ready`。
 
-视频任务返回 `queued` 或 `running` 时调用 `refresh_video_task`。只有
-状态为 `succeeded` 且视频 URL、尾帧 URL 均存在时，才允许归档。
+每个 Shot 都有独立审核结果：
 
-## Step 2：提交 Sandbox 归档
+- `approved`：保留当前故事板；
+- `rejected`：保存审核理由；
+- `regenerate`：将原 Prompt 与审核理由共同用于重生成；
+- 只有三张全部批准后，项目才进入 `storyboards_approved`。
 
-```bash
-uv run agentkit invoke run \
-  --runtime-id <RUNTIME_ID> \
-  --region cn-beijing \
-  --payload '{
-    "action": "archive_video_artifacts",
-    "project_id": "cine_example_01",
-    "shot_id": "shot_1",
-    "confirm_sandbox_cost": true
-  }' \
-  --headers '{
-    "user_id": "learning_user",
-    "session_id": "cine-example-archive-shot-1"
-  }'
+## 2. 异步视频任务
+
+按 `shot_1 → shot_2 → shot_3` 调用 `submit_video_task`。提交会产生模型
+费用，必须逐次确认。
+
+任务状态：
+
+```text
+queued -> running -> succeeded
+                  \-> failed
+```
+
+使用 `refresh_video_task` 查询。只有状态为 `succeeded`，且视频 URL 和
+尾帧 URL 均存在，才允许归档。前端轮询超时只表示“停止自动查询”，不能把
+远端任务改为失败。
+
+## 3. 提交 Sandbox 归档
+
+Action 示例：
+
+```json
+{
+  "action": "archive_video_artifacts",
+  "project_id": "cine_example_01",
+  "shot_id": "shot_1",
+  "confirm_sandbox_cost": true
+}
 ```
 
 Runtime 会：
 
-1. 将模型结果 URL 写入私有 TOS 的短期 `archive-jobs/*.json`；
+1. 把模型结果 URL 写入私有 TOS 的短期 `archive-jobs/*.json`；
 2. 发布内容寻址的 Sandbox Worker；
 3. 创建或校验项目级 TOS Mount；
 4. 提交异步 Sandbox 命令。
 
-下载 URL 不进入 Sandbox 命令行、项目摘要、Manifest 或结构化日志。
+短期 URL 不进入命令行、项目摘要、Manifest 或结构化日志。
 
-## Step 3：Sandbox 下载与校验
+## 4. Sandbox 下载、校验和归档
 
-Worker 对视频和尾帧执行以下检查：
+Worker 检查：
 
-- 下载地址必须是 HTTPS；
+- URL 必须使用 HTTPS；
 - 视频不超过 500 MiB，尾帧不超过 30 MiB；
 - 视频可被 FFprobe 解析，画幅约为 16:9；
-- 视频时长与 Shot 定义偏差不超过 2 秒；
-- 尾帧为受支持的 JPEG、PNG 或 WebP；
-- 尾帧与视频宽高比一致，且不低于 512×288；
-- 输出文件非空，并计算 SHA-256。
+- 时长与 Shot 定义偏差不超过 2 秒；
+- 尾帧为 JPEG、PNG 或 WebP；
+- 尾帧画幅与视频一致，且不低于 512×288；
+- 输出非空，并计算 SHA-256。
 
-通过后写入：
+内容寻址的输出：
 
 ```text
-clips/shot_<n>-<sha256前16位>.mp4
-last-frames/shot_<n>-<sha256前16位>.<ext>
+clips/shot_<n>-<sha256-prefix>.mp4
+last-frames/shot_<n>-<sha256-prefix>.<ext>
 ```
 
-文件大小取自已经完成下载、FFprobe 和 SHA-256 的临时源文件。不要依赖
-TOS FUSE 目标路径在 `copyfile` 返回后的瞬时 `stat`，因为挂载层可能
-短暂报告 0 字节。
+文件大小必须取自已经完成下载、FFprobe 和 SHA-256 的本地临时文件。
+TOS FUSE 在 `copyfile` 返回后可能短暂报告 0 字节，不能立即依赖目标路径
+的 `stat` 写入 ProjectState。
 
-Worker 无论成功或失败都会尝试删除包含短期 URL 的 job 文件。
+Worker 无论成功或失败，都应删除包含短期 URL 的 Job 文件。
 
-## Step 4：刷新归档任务
+## 5. 刷新归档状态
 
-```bash
-uv run agentkit invoke run \
-  --runtime-id <RUNTIME_ID> \
-  --region cn-beijing \
-  --payload '{
-    "action": "refresh_video_artifacts",
-    "project_id": "cine_example_01",
-    "shot_id": "shot_1"
-  }' \
-  --headers '{
-    "user_id": "learning_user",
-    "session_id": "cine-example-refresh-shot-1"
-  }'
-```
-
-Runtime 查询 Sandbox 结果，重新通过 TOS HEAD 校验对象大小和哈希，再把
-安全的 `tos_uri`、SHA-256、大小与 Content-Type 写入 ProjectState。
-媒体字节不会回传 Runtime。
-
-### 归档状态恢复
+`refresh_video_artifacts` 查询 Sandbox 结果，然后通过 TOS HEAD 重新验证
+对象大小和哈希。ProjectState 只保存安全的 `tos_uri`、SHA-256、大小和
+Content-Type，不保存媒体字节或临时 URL。
 
 | 状态 | 处理 |
 |---|---|
-| `queued` / `running` | 继续 `refresh_video_artifacts`，禁止重复提交 |
-| `unknown` | 先查询原任务；仍不能直接重提 |
-| `unknown` 且任务明确不存在 | Runtime 转为 `failed`，允许安全重提 |
-| `failed` | 修正原因并重新确认 Sandbox 费用后调用 `archive_video_artifacts` |
-| `succeeded` | 必须同时存在视频和尾帧 TOS 引用后才算完成 |
+| `queued` / `running` | 继续刷新，禁止重复提交 |
+| `unknown` | 先查询原任务，不立即重提 |
+| 任务明确不存在 | 尝试从 TOS 恢复唯一有效产物，否则标记失败 |
+| `failed` | 修复原因并重新确认费用后重试 |
+| `succeeded` | 视频和尾帧引用都验证成功后完成 |
 
-Sandbox 返回无效 JSON、0 字节元数据、错误哈希或无法验证的 TOS 对象时，
-Runtime 会将归档任务标记为 `SandboxArchiveInvalid`，而不是让任务一直
-保持运行。Web UI 此时显示 `Retry archive`。
+Sandbox 返回无效 JSON、错误哈希、0 字节元数据或不可验证对象时，Runtime
+返回可解释错误，而不是宣称成功。
 
-## Step 5：提交最终拼接
+## 6. 自动剪辑
 
-三个镜头均完成归档后，项目进入 `videos_ready`。调用
-`submit_assembly`，并传入 `confirm_sandbox_cost: true`。Sandbox 从同一
-项目挂载的 `clips/` 读取三个片段，标准化后生成最终 MP4：
+三段都归档后，项目进入 `videos_ready`。`submit_assembly` 经费用确认后，
+让 Sandbox 从挂载的 `clips/` 读取片段，统一编码并生成：
 
 ```text
-final/<project_id>-<sha256前16位>.mp4
-final/<project_id>-<sha256前16位>.json
+final/<project-id>-<sha256-prefix>.mp4
+final/<project-id>-<sha256-prefix>.json
 ```
 
-使用 `refresh_assembly` 查询结果。成功后项目进入 `assembled`。
+`refresh_assembly` 查询状态。若异步任务元数据丢失，但 TOS 中恰好存在
+一组可验证且唯一的最终 MP4 与 Manifest，Runtime 可以恢复结果；存在多个
+候选或校验不一致时必须停止并要求人工处理。
+
+成功后项目进入 `assembled`，再生成项目报告和临时下载授权。
 
 ## 验收清单
 
-- Runtime 镜像中未安装 FFmpeg；
-- Runtime 绑定了正确的 Sandbox Tool；
-- Session ID 和项目 TOS Prefix 一一对应；
-- Trace 中可以看到归档提交与刷新操作；
-- 三段视频和三张尾帧均有 TOS 引用、大小和 SHA-256；
-- `archive-jobs/` 没有遗留短期 URL；
-- 未批准故事板不能生成视频；
-- 未显式确认费用不能提交视频、归档或拼接；
-- Sandbox 失败时 Agent 不会声称归档成功。
-- 归档任务不存在或输出校验失败时会进入可解释、可人工重试的失败状态；
-- TOS Mount 写入后的瞬时 0 字节不会污染最终 ProjectState。
-
-完整真实链路验收结果见 [e2e-validation.md](e2e-validation.md)。
+- [ ] Runtime 镜像中不需要 FFmpeg
+- [ ] Runtime 关联正确的 Sandbox Tool
+- [ ] 一个项目只挂载自己的 TOS Prefix
+- [ ] 未批准故事板不能生成视频
+- [ ] 未确认费用不能生成图片/视频或使用 Sandbox
+- [ ] 三段视频和尾帧都有大小、SHA-256 和 TOS 引用
+- [ ] `archive-jobs/` 没有遗留临时 URL
+- [ ] FUSE 瞬时 0 字节不会污染 ProjectState
+- [ ] 异步任务丢失时只恢复唯一、完整、可验证的产物
+- [ ] Sandbox 失败时 Agent 不会声称成功

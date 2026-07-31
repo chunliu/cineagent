@@ -1,105 +1,151 @@
-# CineAgent v2 部署与回滚
+# CineAgent 部署与回滚
 
-## 发布边界
+本文给出一套可复用的生产部署顺序。真实资源 ID、Endpoint、镜像地址和
+凭据只能写入受 Git 忽略的 `docs/deployment-record.md`。
 
-- 新建 v2 Runtime、CR Repository、Pipeline 和 veFaaS Web Application。
-- 可复用已有 Knowledge、Mem0、CodeEnv Tool 和私有 TOS Bucket。
-- TOS 仅使用 `cineagentv2/projects/`。
-- 不更新、停止或删除 v1 Runtime 和 v1 Web。
-- 不迁移 v1 项目。
+## 1. 部署拓扑
 
-## 发布前
+```mermaid
+flowchart LR
+    Internet["浏览器"] --> APIG["API Gateway"]
+    APIG --> Web["veFaaS Web Application"]
+    Web --> Runtime["AgentKit Runtime"]
+    Runtime --> Ark["方舟"]
+    Runtime --> KB["Knowledge"]
+    Runtime --> Mem["Mem0"]
+    Runtime --> TOS["私有 TOS"]
+    Runtime --> Sandbox["CodeEnv Sandbox"]
+    Sandbox <--> TOS
+```
+
+建议在同一地域部署 Runtime、veFaaS、API Gateway、TOS 与 Sandbox，以
+减少延迟和跨地域数据流动。示例命令使用 `cn-beijing`，请按账号可用地域
+调整。
+
+## 2. 资源清单
+
+部署前准备：
+
+- 火山引擎账号、AgentKit CLI 登录身份和最小权限角色；
+- 方舟文本、图片和视频模型权限及 API Key；
+- AgentKit Knowledge，上传 `knowledge/` 中的中英文规则；
+- AgentKit Memory，Provider 使用 Mem0；
+- 私有 TOS Bucket；
+- CodeEnv Sandbox Tool，允许挂载目标 Bucket；
+- UserPool 与允许登录的 OIDC Client；
+- veFaaS Web Application 和 API Gateway；
+- 多副本环境所需的 PostgreSQL/MySQL Session 数据库（可选）。
+
+不要把 Runtime API Key、AK/SK、OIDC Client Secret 或真实资源标识写入
+仓库。
+
+## 3. 发布前验证
 
 ```bash
-cd cineagent
 uv sync --native-tls
 uv run pytest -q
 
 cd web
 npm ci
-npm test -- --run
-npm run build
+npm run check
+npm run test:e2e
+cd ..
 ```
 
-从公开模板创建本地配置：
+创建本地 AgentKit 配置：
 
 ```bash
 cp agentkit.example.yaml agentkit.yaml
 ```
 
-确认本地 `agentkit.yaml` 中没有 Runtime API Key、模型 Key、AK/SK、
-Token 或预签名 URL。`runtime_id` 在首次发布前应为 `Auto`。该文件包含
-真实部署关联且已被 `.gitignore` 排除，不应强制添加到 Git。
+`agentkit.yaml` 会被 CLI 回写具体资源关联，因此已被 `.gitignore` 排除。
+发布前确认它没有进入 Git 索引。
 
-## Runtime
+## 4. 配置 Runtime
+
+从 `.env.example` 选择并配置托管环境变量：
+
+```text
+MODEL_AGENT_API_KEY
+MODEL_AGENT_NAME
+MODEL_AGENT_API_BASE
+MODEL_IMAGE_API_KEY
+MODEL_IMAGE_API_BASE
+MODEL_IMAGE_NAME
+MODEL_VIDEO_API_KEY
+MODEL_VIDEO_API_BASE
+MODEL_VIDEO_NAME
+AGENTKIT_SANDBOX_REGION
+AGENTKIT_MEDIA_SANDBOX_TOOL_ID
+CINEAGENT_STATE_BACKEND=tos
+TOS_BUCKET
+TOS_REGION
+TOS_ENDPOINT
+TOS_ACCESS_KEY
+TOS_SECRET_KEY
+CINEAGENT_SESSION_DB_URL
+```
+
+图片或视频 Key 可以按代码中的回退规则复用文本模型 Key，但生产环境更
+推荐独立密钥和配额。TOS 优先使用 Runtime IAM Role；只有角色暂不满足
+数据面权限时才使用托管静态凭据。
+
+在 `agentkit.yaml` 中关联：
+
+- Knowledge；
+- Mem0；
+- CodeEnv Sandbox Tool；
+- Runtime IAM Role；
+- 环境变量和健康检查。
+
+## 5. 发布 AgentKit Runtime
 
 ```bash
-cd cineagent
 uv run agentkit whoami
 uv run agentkit launch
 uv run agentkit status
 ```
 
-首次发布完成后保存 Runtime ID、镜像版本和 Endpoint，但不要提交真实
-API Key。若 CLI 把 Key 写入 `agentkit.yaml`，立即转存到本地受忽略的
-`.env`/密码管理器，并把 YAML 字段恢复为空字符串。
+保存 Runtime ID、镜像版本和 Endpoint 到本地部署记录。若 CLI 将 API Key
+写入 YAML，立即转存到密码管理器或受忽略的 `.env`，并清空 YAML 字段。
+
+设置本地只读冒烟变量：
+
+```bash
+export CINEAGENT_ENDPOINT='https://<runtime-endpoint>'
+read -s 'CINEAGENT_API_KEY?Runtime API Key: '
+export CINEAGENT_API_KEY
+echo
+```
 
 协议冒烟：
 
 ```bash
-curl -sS "$CINEAGENTV2_ENDPOINT/list-apps" \
-  -H "Authorization: Bearer $CINEAGENTV2_API_KEY"
+curl -sS "$CINEAGENT_ENDPOINT/health" \
+  -H "Authorization: Bearer $CINEAGENT_API_KEY"
+
+curl -sS "$CINEAGENT_ENDPOINT/list-apps" \
+  -H "Authorization: Bearer $CINEAGENT_API_KEY"
 
 curl -sS \
-  -X POST "$CINEAGENTV2_ENDPOINT/actions/invoke" \
-  -H "Authorization: Bearer $CINEAGENTV2_API_KEY" \
+  -X POST "$CINEAGENT_ENDPOINT/actions/invoke" \
+  -H "Authorization: Bearer $CINEAGENT_API_KEY" \
   -H 'Content-Type: application/json' \
-  -H 'user_id: learning_user' \
-  -H 'session_id: cineagentv2-cloud-smoke' \
+  -H 'user_id: deployment_smoke_user' \
+  -H 'session_id: deployment-smoke-list' \
   --data '{"action":"list_projects","limit":20}'
 ```
 
-随后在 veADK Studio 连接 v2 Runtime，建立 Session 并发送一个读取项目
-状态的请求。付费操作必须出现原生确认。
+再用 `/list-apps` 返回的应用名连接 veADK Studio，建立 Session 并验证
+SSE。不要在冒烟阶段调用图片、视频或 Sandbox。
 
-Runtime、镜像、Repository/Pipeline、Knowledge、Memory 和 Sandbox Tool
-的真实标识记录在本地 `deployment-record.md`。公开模板见
-[`deployment-record.example.md`](deployment-record.example.md)。
-
-## SessionStore
-
-本地和单副本冒烟可不设置 `CINEAGENT_SESSION_DB_URL`。正式多副本发布前，
-创建 v2 独占 PostgreSQL/MySQL 数据库或 Schema，并以 Runtime 托管环境
-变量注入 URL。不能与 v1 共用 Session 表。
-
-## Web
-
-v2 Web BFF 的 Runtime Endpoint 必须指向 v2，并调用
-`/actions/invoke`。Web 作为 Native Node.js 20 代码包部署到北京
-veFaaS，同时提供 React 静态资源和同域 BFF。
+## 6. 配置 Web 与 UserPool
 
 ```bash
-cd web
-npm ci
-npm run check
-npm run build:vefaas
-
-npx @volcengine/vefaas-cli@0.3.1 deploy \
-  --newApp cineagentv2-web \
-  --gatewayName veadk-frontend-gw \
-  --region cn-beijing \
-  --buildCommand "npm run build:vefaas" \
-  --outputPath .vefaas-output \
-  --command "node server.mjs" \
-  --port 8000 \
-  --memory 1024 \
-  --cpu 500 \
-  --minInstance 0 \
-  --maxInstance 10 \
-  --yes
+cp web/.env.example web/.env.local
 ```
 
-运行时环境变量：
+Web 的服务端环境变量：
 
 ```text
 AGENTKIT_RUNTIME_ENDPOINT
@@ -117,8 +163,9 @@ CINEAGENT_OIDC_SCOPES=openid profile email
 CINEAGENT_OIDC_HTTP_TIMEOUT_SECONDS=10
 ```
 
-先在受忽略的 `web/.env.local` 中保存 Runtime 配置和 Session Secret，
-再使用 Identity 控制面解析 UserPool 配置：
+任何敏感值都不能使用 `VITE_` 前缀，否则可能进入浏览器构建产物。
+
+配置 UserPool：
 
 ```bash
 uv run python web/scripts/configure-userpool-auth.py \
@@ -126,44 +173,79 @@ uv run python web/scripts/configure-userpool-auth.py \
   --allowed-client-id '<user-pool-client-id>'
 ```
 
-脚本会登记
-`https://<web-host>/api/auth/callback`，并写入 issuer、Client ID 和 Client
-Secret，不打印 Secret；已有部署的 Web Host 从 `.vefaas/config.json`
-读取。部署者需具备 UserPool/Client 读取与 Client 更新权限。敏感值不得
-使用 `VITE_` 前缀。
+脚本从当前进程环境读取 `VOLCENGINE_ACCESS_KEY`、
+`VOLCENGINE_SECRET_KEY` 和可选 Session Token，解析 OIDC 配置、登记
+`https://<web-host>/api/auth/callback`，并以 `0600` 权限更新
+`web/.env.local`。它不会打印 Client Secret。
 
-BFF 使用 `client_secret_post` 调用 Token Endpoint，并通过 UserPool
-Discovery 返回的 JWKS 校验 ID Token 签名。OIDC 请求默认 10 秒超时；
-生产环境不应把该值提高到 API Gateway 超时以上。
+## 7. 发布 veFaaS Web
 
-切换后每个 UserPool 用户会获得稳定、隔离的新 Runtime `user_id`。原
-`learning_user` 项目不会自动出现；如确需迁移，应先备份项目状态，再以
-明确的源/目标所有者执行一次性迁移并记录审计，不得使用共享固定身份。
+```bash
+cd web
+npm ci
+npm run build:vefaas
 
-云端使用 Native Node.js 20 代码包，构建输出为 `.vefaas-output`，启动
-命令为 `node server.mjs`，端口为 `8000`。函数与 API Gateway 的请求超时
-应覆盖 Runtime 最长同步请求；具体 Application ID、Function ID、Revision、
-Gateway 和 HTTPS Endpoint 只写入本地部署记录。
+npx @volcengine/vefaas-cli@0.3.1 deploy \
+  --newApp cineagent-web \
+  --gatewayName cineagent-web-gateway \
+  --region cn-beijing \
+  --buildCommand "npm run build:vefaas" \
+  --outputPath .vefaas-output \
+  --command "node server.mjs" \
+  --port 8000 \
+  --memory 1024 \
+  --cpu 500 \
+  --minInstance 0 \
+  --maxInstance 10 \
+  --yes
+```
 
-导入完整 `.env.local` 后发布新的不可变函数 revision，再由同地域 API Gateway
-暴露入口。函数 ID、revision 和 APIG 服务记录到本地受忽略的
-`deployment-record.md`。任何 API Key、Cookie Secret、OIDC Client Secret
-或临时授权 URL 都不写入 Git。
+导入完整服务端环境变量后，发布新的不可变函数 Revision。函数运行时使用
+Native Node.js 20，监听 `_FAAS_RUNTIME_PORT`。
 
-## 灰度验收
+### 超时配置
 
-1. v1 和 v2 Runtime 同时为 Running。
-2. Studio 仅连接 v2，标准 Session 与 SSE 正常。
-3. v2 Web 创建一个独立项目并走完整真实链路。
-4. v2 TOS Prefix 中有状态、故事板、三段视频、尾帧、最终 MP4 和报告。
-5. v1 同名项目状态未变化。
-6. AgentKit 在线评测能选择 v2 Runtime。
-7. Runtime/BFF 日志没有凭据或临时 URL。
+长链路至少涉及 Runtime 调用和 OIDC 回调。需要分别检查：
 
-## 回滚
+- veFaaS 函数 Request Timeout；
+- API Gateway Upstream/Route Timeout；
+- BFF 到 Runtime 的客户端超时；
+- OIDC Token/JWKS 请求超时。
 
-- Web：将 veFaaS 流量切回上一已验收函数 revision，或停止 APIG
-  Web 路由。
-- Runtime：Release 上一已验收 v2 镜像版本。
-- 严重问题：停止 v2 流量，但保留 v2 TOS Prefix 供排障。
-- 回滚不操作 v1，也不删除共享 Knowledge、Mem0、Sandbox Tool 或 Bucket。
+**CineAgent Web 的 API Gateway 路由必须关闭路由级自定义超时**
+（`AdvancedSetting.TimeoutSetting.Enable=false`）。曾出现过路由被意外
+设置为 0.3 秒、导致所有 `/api/agent/action` 返回 504 的情况。每次重新
+部署或更新路由后都要重新读取配置确认，而不是只检查函数的 300 秒超时。
+
+## 8. 云端验收
+
+先执行免费冒烟：
+
+1. Runtime `/health`、`/list-apps`、`list_projects` 返回 200；
+2. Web `/api/health` 返回 200，并包含 CSP、`nosniff` 与
+   `Referrer-Policy`；
+3. UserPool 登录、回调、Session 读取和退出成功；
+4. 两个用户被映射为不同 Runtime 用户，不能互相读取项目；
+5. 创建一个只生成 DirectorPlan 的中英文测试项目；
+6. 在 Runtime 控制台通过 `ui-...` Session ID 找到 Trace；
+7. Runtime 和 Web 日志没有凭据或临时 URL；
+8. API Gateway 路由级自定义超时为关闭状态。
+
+随后按照 [E2E 模板](e2e-validation.example.md) 执行付费验收：
+
+- 生成、驳回、重生成和批准故事板；
+- 顺序完成三个视频任务；
+- 归档视频和尾帧；
+- Sandbox 拼接；
+- 播放/下载 MP4、Manifest 和评测结果。
+
+## 9. 回滚
+
+- Web：将流量切回上一已验收的 veFaaS Revision；
+- Runtime：恢复上一已验收镜像和 AgentKit 配置；
+- 数据：保留 TOS ProjectState 和媒体，回滚不删除项目；
+- 外部资源：不删除 Knowledge、Mem0、Sandbox Tool 或 Bucket；
+- 回滚后重新验证登录、只读项目列表和一个既有项目。
+
+资源清理与回滚不同。需要下线整个环境时，按
+[资源清理指南](cleanup.md) 的依赖顺序执行。

@@ -1,33 +1,51 @@
-# CineAgent v2 资源清理
+# CineAgent 云资源清理
 
-清理 v2 前先记录 Runtime ID、veFaaS 函数 revision（当前稳定版本见本地
-受忽略的 `deployment-record.md`）、APIG
-路由和需要保留的项目。
-不要删除 v1 或共享资源。
+资源清理是破坏性操作，与版本回滚不同。执行前先从本地私有部署记录解析
+准确目标，并以只读方式核对所有权、关联关系和需要保留的项目。
 
-v2 专属资源：
+## 资源分类
 
-- v2 Runtime、Pipeline、CR Repository；
-- v2 veFaaS Web Application、函数和专用 APIG 服务/路由/Upstream；
-- v2 Session 数据库/Schema；
-- `tos://<your-private-tos-bucket>/cineagentv2/projects/`；
-- `cineagentv2-media-*` Sandbox Sessions。
+通常由本部署独占：
 
-默认共享且不得随 v2 清理：
+- AgentKit Runtime、镜像仓库和构建流水线；
+- veFaaS Web Application、函数 Revision；
+- 专用 API Gateway 服务、路由和 Upstream；
+- Agent Server Session 数据库或 Schema；
+- CineAgent 项目对象 Prefix；
+- 项目级 Sandbox Sessions。
 
-- Knowledge `cineagent_film_knowledge`；
+可能被多个应用共享，默认不得删除：
+
+- AgentKit Knowledge；
 - Mem0；
-- 项目配置中关联的共享 CodeEnv Tool；
-- 项目配置中关联的私有 TOS Bucket；
-- v1 Runtime、Web 和 `cineagent/projects/`。
+- CodeEnv Sandbox Tool；
+- 私有 TOS Bucket 本身；
+- UserPool 和企业身份源；
+- IAM Role。
 
-顺序：
+“CineAgent 使用该资源”不能证明“CineAgent 独占该资源”。
 
-1. 停止 v2 Web 新请求；
-2. 等待或记录运行中的视频/Sandbox 任务；
-3. 导出需要保留的 v2 Manifest；
-4. 删除 v2 Runtime、veFaaS Web 应用及专用 APIG 路由；
-5. 删除 v2 SessionStore；
-6. 仅在明确批准后删除 v2 TOS Prefix 和 v2 Sandbox Sessions。
+## 清理顺序
 
-删除对象数据属于不可恢复操作，必须先做只读清单和所有权复核。
+1. 停止 Web 新请求；
+2. 等待或记录运行中的视频和 Sandbox 任务；
+3. 导出需要保留的 Manifest、最终 MP4 和审计信息；
+4. 将 API Gateway 流量摘除；
+5. 删除 veFaaS Web 和 AgentKit Runtime；
+6. 删除独占的 Session 数据库；
+7. 清理项目级 Sandbox Sessions；
+8. 仅在获得明确批准后删除项目对象 Prefix；
+9. 对所有目标执行最终只读查询。
+
+删除 TOS 对象和数据库通常不可恢复。不要对 Bucket 根路径、工作区根路径或
+未解析变量执行递归删除。
+
+## 清理记录
+
+至少记录：
+
+- 操作者、时间、环境和 Git commit；
+- 删除与保留的资源列表；
+- 运行中任务的处置；
+- 备份位置和恢复方式；
+- 删除后的只读验证结果。

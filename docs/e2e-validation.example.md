@@ -1,4 +1,4 @@
-# CineAgent v2 E2E 验收记录模板
+# CineAgent E2E 验收记录模板
 
 > 复制为 `e2e-validation.md` 后填写。实际验收记录已被 `.gitignore`
 > 排除，因为它可能包含项目 ID、Session ID、任务 ID、对象路径和云端
