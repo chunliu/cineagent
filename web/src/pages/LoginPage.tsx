@@ -24,7 +24,7 @@ export function LoginPage() {
             <br />
             {t("变成一支短片。")}
           </h1>
-          <p>{t("导演方案、故事板、视频生成与自动剪辑，一站完成。")}</p>
+          <p>{t("导演方案、分镜、视频生成与自动剪辑，一站完成。")}</p>
         </div>
       </section>
       <section className="login-panel">

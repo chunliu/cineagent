@@ -44,4 +44,16 @@ describe("i18n", () => {
       "Incorrect password.",
     );
   });
+
+  it("normalizes legacy storyboard wording in runtime messages", () => {
+    window.localStorage.setItem("cineagent.locale", "zh-CN");
+    expect(translateKnownMessage("驳回故事板时必须填写原因")).toBe(
+      "驳回分镜时必须填写原因",
+    );
+
+    window.localStorage.setItem("cineagent.locale", "en");
+    expect(translateKnownMessage("驳回故事板时必须填写原因")).toBe(
+      "A reason is required when rejecting a storyboard.",
+    );
+  });
 });

@@ -11,6 +11,10 @@ export type Locale = "zh-CN" | "en";
 
 const STORAGE_KEY = "cineagent.locale";
 
+function normalizeChineseTerminology(source: string) {
+  return source.replaceAll("故事板", "分镜");
+}
+
 const english: Record<string, string> = {
   "CineAgent 首页": "CineAgent home",
   "语言": "Language",
@@ -28,7 +32,7 @@ const english: Record<string, string> = {
     "Identity is verified by UserPool, and generation costs still require confirmation at every step.",
   "把一句灵感，": "Turn one idea",
   "变成一支短片。": "into a short film.",
-  "导演方案、故事板、视频生成与自动剪辑，一站完成。":
+  "导演方案、分镜、视频生成与自动剪辑，一站完成。":
     "Directing, storyboards, video generation, and editing in one workspace.",
   "欢迎回来": "Welcome back",
   "请输入工作台访问口令。": "Enter your workspace password.",
@@ -40,7 +44,7 @@ const english: Record<string, string> = {
     "A secure cookie protects access. Every paid generation requires confirmation.",
   "操作失败": "Action failed",
   "你的短片项目": "Your short film projects",
-  "从创意 Brief 出发，逐步完成故事板、镜头与最终成片。":
+  "从创意 Brief 出发，逐步完成分镜、镜头与最终成片。":
     "Start with a creative brief, then build storyboards, shots, and the final film.",
   "审美偏好": "Creative preferences",
   "＋ 新建短片": "+ New short film",
@@ -106,23 +110,25 @@ const english: Record<string, string> = {
   "观众": "Audience",
   "约束": "Constraints",
   "导演正在构思方案。": "The director is preparing the plan.",
-  "故事板与人工审核": "Storyboards and review",
+  "分镜与人工审核": "Storyboards and review",
   "导演方案已经就绪": "Director plan is ready",
-  "下一步将调用图片模型生成三张故事板。":
+  "下一步将调用图片模型生成三张分镜。":
     "Next, generate three storyboards with the image model.",
-  "生成三张故事板": "Generate three storyboards",
+  "生成完成后，可在每张分镜上分别选择驳回或批准。":
+    "After generation, each storyboard can be rejected or approved separately.",
+  "生成三张分镜": "Generate three storyboards",
   "该操作会调用方舟图片模型并产生费用。":
     "This calls the image model and incurs usage charges.",
-  "生成故事板": "Generate storyboards",
-  "重新生成被驳回的故事板": "Regenerate rejected storyboards",
+  "生成分镜": "Generate storyboards",
+  "重新生成被驳回的分镜": "Regenerate rejected storyboards",
   "审核意见会加入提示词，并再次调用图片模型。":
     "Review notes will be added to the prompt before calling the image model again.",
   "重生成被驳回镜头": "Regenerate rejected shots",
   "视频生成与素材归档": "Video generation and asset archive",
   "自动剪辑与最终交付": "Automatic editing and delivery",
-  "故事板": "storyboard",
-  "加载故事板…": "Loading storyboard…",
-  "故事板不可用": "Storyboard unavailable",
+  "分镜": "storyboard",
+  "加载分镜…": "Loading storyboard…",
+  "分镜不可用": "Storyboard unavailable",
   "描述需要修正的构图、角色或连续性问题":
     "Describe the composition, character, or continuity issue",
   "提交驳回": "Submit rejection",
@@ -181,14 +187,15 @@ const english: Record<string, string> = {
   "已批准": "Approved",
   "已驳回": "Rejected",
   "导演方案": "Director plan",
-  "故事板审核": "Storyboard review",
+  "分镜审核": "Storyboard review",
   "视频生成": "Video generation",
+  "素材归档": "Asset archive",
   "自动剪辑": "Automatic edit",
   "最终交付": "Final delivery",
   "已收到创意": "Brief received",
   "导演方案就绪": "Director plan ready",
-  "故事板待审核": "Storyboards awaiting review",
-  "故事板已批准": "Storyboards approved",
+  "分镜待审核": "Storyboards awaiting review",
+  "分镜已批准": "Storyboards approved",
   "视频生成中": "Generating video",
   "视频片段已就绪": "Video clips ready",
   "短片已完成": "Short film complete",
@@ -206,9 +213,9 @@ const english: Record<string, string> = {
   "请求参数无效": "Invalid request parameters.",
   "请求缺少 Origin": "The request is missing its Origin header.",
   "拒绝跨站请求": "Cross-site requests are not allowed.",
-  "驳回故事板时必须填写原因":
+  "驳回分镜时必须填写原因":
     "A reason is required when rejecting a storyboard.",
-  "故事板必须指定 shot_id，报告不能指定 shot_id":
+  "分镜必须指定 shot_id，报告不能指定 shot_id":
     "Storyboard requests require a shot_id; report requests must not include one.",
   "请求必须是 JSON 对象": "The request must be a JSON object.",
   "不支持的 action": "Unsupported action.",
@@ -241,7 +248,12 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     () => ({
       locale,
       setLocale,
-      t: (source) => (locale === "en" ? english[source] || source : source),
+      t: (source) => {
+        const normalized = normalizeChineseTerminology(source);
+        return locale === "en"
+          ? english[normalized] || normalized
+          : normalized;
+      },
     }),
     [locale],
   );
@@ -258,9 +270,10 @@ export function useI18n() {
 }
 
 export function translateKnownMessage(message: string): string {
+  const normalized = normalizeChineseTerminology(message);
   return window.localStorage.getItem(STORAGE_KEY) === "en"
-    ? english[message] || message
-    : message;
+    ? english[normalized] || normalized
+    : normalized;
 }
 
 export function LanguageSwitcher() {

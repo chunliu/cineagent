@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { ProjectSummary } from "../src/types";
 
-const project = {
+const project: ProjectSummary = {
   project_id: "cine_ui_smoke_01",
   content_locale: "zh-CN",
   stage: "plan_ready",
@@ -30,7 +31,7 @@ const project = {
       camera_movement: "缓慢推进",
       lighting: "冷蓝色银幕光",
       continuity_notes: "保持服装、位置和光线连续。",
-      storyboard_prompt: "故事板提示词",
+      storyboard_prompt: "分镜提示词",
       video_prompt: "视频提示词",
     })),
   },
@@ -49,6 +50,8 @@ const project = {
 async function mockApi(
   page: Page,
   onPayload?: (payload: Record<string, unknown>) => void,
+  currentProject = project,
+  allowedActions = ["get_project", "generate_storyboards"],
 ) {
   await page.route("**/api/auth/session", (route) =>
     route.fulfill({
@@ -60,6 +63,17 @@ async function mockApi(
   await page.route("**/api/agent/action", async (route) => {
     const payload = route.request().postDataJSON();
     onPayload?.(payload);
+    if (payload.action === "get_project_asset_download") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          download_url:
+            "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='900'/%3E",
+          expires_at: "2099-01-01T00:00:00Z",
+        }),
+      });
+    }
     if (payload.action === "list_projects") {
       return route.fulfill({
         status: 200,
@@ -69,14 +83,14 @@ async function mockApi(
           action: "list_projects",
           projects: [
             {
-              project_id: project.project_id,
-              content_locale: project.content_locale,
-              theme: project.brief.theme,
-              stage: project.stage,
-              approval_status: project.approval_status,
+              project_id: currentProject.project_id,
+              content_locale: currentProject.content_locale,
+              theme: currentProject.brief.theme,
+              stage: currentProject.stage,
+              approval_status: currentProject.approval_status,
               shot_count: 3,
               state_version: 1,
-              allowed_actions: ["get_project", "generate_storyboards"],
+              allowed_actions: allowedActions,
             },
           ],
           next_cursor: null,
@@ -89,11 +103,11 @@ async function mockApi(
       body: JSON.stringify({
         ok: true,
         action: payload.action,
-        project_id: project.project_id,
-        stage: project.stage,
-        approval_status: project.approval_status,
-        allowed_actions: ["get_project", "generate_storyboards"],
-        project,
+        project_id: currentProject.project_id,
+        stage: currentProject.stage,
+        approval_status: currentProject.approval_status,
+        allowed_actions: allowedActions,
+        project: currentProject,
       }),
     });
   });
@@ -111,14 +125,84 @@ test("restores a project and requires explicit image-cost approval", async ({
       name: "雨夜旧电影院中的未来银幕",
     }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "生成故事板" }).click();
+  await page.getByRole("button", { name: "生成分镜" }).click();
   await expect(
-    page.getByRole("heading", { name: "生成三张故事板" }),
+    page.getByRole("heading", { name: "生成三张分镜" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "取消" }).click();
   await expect(
-    page.getByRole("heading", { name: "生成三张故事板" }),
+    page.getByRole("heading", { name: "生成三张分镜" }),
   ).not.toBeVisible();
+});
+
+test("shows per-shot rejection controls after storyboards are generated", async ({
+  page,
+}) => {
+  const payloads: Record<string, unknown>[] = [];
+  const reviewProject: ProjectSummary = {
+    ...project,
+    stage: "storyboards_ready",
+    storyboards: Object.fromEntries(
+      project.plan.shots.map((shot) => [
+        shot.shot_id,
+        {
+          sha256: `${shot.shot_id}-sha256`,
+          size_bytes: 1024,
+          content_type: "image/jpeg",
+        },
+      ]),
+    ),
+  };
+  await mockApi(
+    page,
+    (payload) => payloads.push(payload),
+    reviewProject,
+    ["get_project", "get_project_asset_download", "review_storyboard"],
+  );
+  await page.goto("/projects/cine_ui_smoke_01");
+
+  await expect(page.getByRole("button", { name: "驳回" })).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "批准镜头" })).toHaveCount(3);
+
+  await page.getByRole("button", { name: "驳回" }).first().click();
+  await page
+    .getByPlaceholder("描述需要修正的构图、角色或连续性问题")
+    .fill("保持角色外观一致，并减少画面中的第二个人物。");
+  await page.getByRole("button", { name: "提交驳回" }).click();
+
+  await expect.poll(() =>
+    payloads.some(
+      (payload) =>
+        payload.action === "review_storyboard" &&
+        payload.shot_id === "shot_1" &&
+        payload.decision === "rejected",
+    ),
+  ).toBe(true);
+});
+
+test("keeps all six production steps on one row without text overlap", async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.goto("/projects/cine_ui_smoke_01");
+
+  const steps = page.locator(".stepper > li");
+  await expect(steps).toHaveCount(6);
+  const boxes = await steps.evaluateAll((elements) =>
+    elements.map((element) => {
+      const circle = element.querySelector("span")!.getBoundingClientRect();
+      const label = element.querySelector("strong")!.getBoundingClientRect();
+      return {
+        top: element.getBoundingClientRect().top,
+        circleRight: circle.right,
+        labelLeft: label.left,
+      };
+    }),
+  );
+  expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(1);
+  for (const box of boxes) {
+    expect(box.labelLeft).toBeGreaterThanOrEqual(box.circleRight);
+  }
 });
 
 test("dashboard remains usable at the selected viewport", async ({

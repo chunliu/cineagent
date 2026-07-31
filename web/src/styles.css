@@ -718,32 +718,31 @@ label {
 .stepper {
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 0;
   margin: 52px 0 36px;
+  overflow-x: auto;
 }
 
 .stepper li {
-  position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 30px max-content minmax(12px, 1fr);
   align-items: center;
   gap: 10px;
+  min-width: 0;
   color: #aaa69c;
   font-size: 12px;
 }
 
 .stepper li:not(:last-child)::after {
   content: "";
-  position: absolute;
+  display: block;
+  width: 100%;
   height: 1px;
-  left: 36px;
-  right: 12px;
-  top: 15px;
   background: var(--line);
 }
 
 .stepper li > span {
-  z-index: 1;
   display: grid;
   place-items: center;
   width: 30px;
@@ -751,6 +750,16 @@ label {
   border: 1px solid var(--line);
   border-radius: 50%;
   background: var(--paper);
+}
+
+.stepper li > strong {
+  white-space: nowrap;
+}
+
+.action-hint {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .stepper li.complete,
@@ -1290,8 +1299,7 @@ label {
     grid-template-columns: 1fr;
   }
   .stepper {
-    overflow-x: auto;
-    grid-template-columns: repeat(5, 140px);
+    grid-template-columns: repeat(6, 180px);
     padding-bottom: 10px;
   }
   .stepper li strong {

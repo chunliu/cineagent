@@ -53,7 +53,7 @@ export function DashboardPage() {
             <span className="eyebrow dark">DIRECTOR WORKSPACE</span>
             <h1>{t("你的短片项目")}</h1>
             <p className="muted">
-              {t("从创意 Brief 出发，逐步完成故事板、镜头与最终成片。")}
+              {t("从创意 Brief 出发，逐步完成分镜、镜头与最终成片。")}
             </p>
           </div>
           <div className="hero-actions">

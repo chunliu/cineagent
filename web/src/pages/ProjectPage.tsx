@@ -293,7 +293,7 @@ export function ProjectPage() {
           <div className="section-heading">
             <div>
               <span className="section-number">02</span>
-              <h2>{t("故事板与人工审核")}</h2>
+              <h2>{t("分镜与人工审核")}</h2>
             </div>
             <StatusBadge value={project.approval_status} />
           </div>
@@ -301,7 +301,10 @@ export function ProjectPage() {
             <div className="action-callout">
               <div>
                 <h3>{t("导演方案已经就绪")}</h3>
-                <p>{t("下一步将调用图片模型生成三张故事板。")}</p>
+                <p>{t("下一步将调用图片模型生成三张分镜。")}</p>
+                <p className="action-hint">
+                  {t("生成完成后，可在每张分镜上分别选择驳回或批准。")}
+                </p>
               </div>
               <button
                 className="button primary"
@@ -314,12 +317,12 @@ export function ProjectPage() {
                       confirm_cost: true,
                       force: false,
                     },
-                    t("生成三张故事板"),
+                    t("生成三张分镜"),
                     t("该操作会调用方舟图片模型并产生费用。"),
                   )
                 }
               >
-                {t("生成故事板")}
+                {t("生成分镜")}
               </button>
             </div>
           ) : (
@@ -347,7 +350,7 @@ export function ProjectPage() {
                       project_id: projectId,
                       confirm_cost: true,
                     },
-                    t("重新生成被驳回的故事板"),
+                    t("重新生成被驳回的分镜"),
                     t("审核意见会加入提示词，并再次调用图片模型。"),
                   )
                 }
@@ -488,12 +491,12 @@ function StoryboardCard({
         {asset.data?.download_url ? (
           <img
             src={asset.data.download_url}
-            alt={`${shot.shot_id} ${t("故事板")}`}
+            alt={`${shot.shot_id} ${t("分镜")}`}
             onError={() => asset.refetch()}
           />
         ) : (
           <div className="image-placeholder">
-            {asset.isLoading ? t("加载故事板…") : t("故事板不可用")}
+            {asset.isLoading ? t("加载分镜…") : t("分镜不可用")}
           </div>
         )}
         <span>{shot.shot_id.replace("_", " ").toUpperCase()}</span>
@@ -503,7 +506,6 @@ function StoryboardCard({
           <h3>{shot.action}</h3>
           {decision && <StatusBadge value={decision} />}
         </div>
-        <p>{shot.continuity_notes}</p>
         {rejecting ? (
           <form
             onSubmit={(event: FormEvent) => {
@@ -565,6 +567,7 @@ function StoryboardCard({
             </button>
           </div>
         )}
+        <p>{shot.continuity_notes}</p>
       </div>
     </article>
   );
