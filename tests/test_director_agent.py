@@ -51,6 +51,26 @@ def test_build_knowledgebase_uses_viking_configuration(
     }
 
 
+def test_build_long_term_memory_accepts_custom_retrieval_window(
+    monkeypatch,
+) -> None:
+    captured: dict = {}
+
+    monkeypatch.setenv("DATABASE_MEM0_PROJECT_ID", "mp-test")
+    monkeypatch.setenv(
+        "DATABASE_MEM0_BASE_URL",
+        "https://mem0.example.com",
+    )
+    monkeypatch.setattr(
+        director_agent,
+        "LongTermMemory",
+        lambda **kwargs: captured.update(kwargs) or object(),
+    )
+
+    assert director_agent.build_long_term_memory(top_k=20) is not None
+    assert captured["top_k"] == 20
+
+
 def test_knowledge_instruction_is_conditional() -> None:
     assert "load_knowledgebase" not in (
         director_agent.BASE_DIRECTOR_INSTRUCTION

@@ -566,6 +566,22 @@ class SavePreferencesResponse(StrictModel):
     session_id: str = Field(min_length=1, max_length=128)
 
 
+class PreferenceMemorySnapshot(StrictModel):
+    preferences: CinematicPreferences | None = None
+
+
+class GetPreferencesRequest(LocalizedActionRequest):
+    action: Literal["get_preferences"]
+    content_locale: SupportedLocale | None = None
+
+
+class GetPreferencesResponse(StrictModel):
+    action: Literal["get_preferences"] = "get_preferences"
+    status: Literal["found", "empty"]
+    preferences: CinematicPreferences | None = None
+    session_id: str = Field(min_length=1, max_length=128)
+
+
 class Shot(StrictModel):
     shot_id: str = Field(pattern=r"^shot_[1-3]$")
     duration_seconds: int = Field(ge=5, le=15)

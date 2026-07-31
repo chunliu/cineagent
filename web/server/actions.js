@@ -183,6 +183,12 @@ const actionSchemas = {
         .strict(),
     })
     .strict(),
+  get_preferences: z
+    .object({
+      action: z.literal("get_preferences"),
+      content_locale: locale.optional(),
+    })
+    .strict(),
 };
 
 export const allowedActions = new Set(Object.keys(actionSchemas));

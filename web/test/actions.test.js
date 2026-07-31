@@ -33,6 +33,19 @@ describe("action allowlist", () => {
     });
   });
 
+  it("accepts a preference read without caller-controlled identity", () => {
+    expect(
+      parseAction({
+        action: "get_preferences",
+        content_locale: "zh-CN",
+      }),
+    ).toMatchObject({
+      action: "get_preferences",
+      content_locale: "zh-CN",
+      response_locale: "zh-CN",
+    });
+  });
+
   it("accepts English response and project content locales", () => {
     expect(
       parseAction({

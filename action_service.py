@@ -29,6 +29,10 @@ from preference_agent import (
     build_preference_agent,
     preference_agent,
 )
+from preference_reader_agent import (
+    build_preference_reader_agent,
+    preference_reader_agent,
+)
 
 from veadk import Runner
 from pydantic import ValidationError
@@ -43,11 +47,14 @@ from domain_models import (
     EvaluateDirectorPlanRequest,
     EvaluateDirectorPlanResponse,
     GenerateStoryboardsRequest,
+    GetPreferencesRequest,
+    GetPreferencesResponse,
     GetFinalVideoDownloadRequest,
     GetProjectAssetDownloadRequest,
     GetProjectRequest,
     ProjectStage,
     ProjectState,
+    PreferenceMemorySnapshot,
     RefreshAssemblyRequest,
     RefreshVideoArtifactsRequest,
     RefreshVideoTaskRequest,
@@ -129,8 +136,13 @@ preference_runner = Runner(
     agent=preference_agent,
     app_name="cineagentv2",
 )
+preference_reader_runner = Runner(
+    agent=preference_reader_agent,
+    app_name="cineagentv2",
+)
 _english_runner: Runner | None = None
 _english_preference_runner: Runner | None = None
+_english_preference_reader_runner: Runner | None = None
 
 
 def get_director_runner(locale: SupportedLocale) -> Runner:
@@ -155,6 +167,60 @@ def get_preference_runner(locale: SupportedLocale) -> Runner:
             app_name="cineagentv2",
         )
     return _english_preference_runner
+
+
+def get_preference_reader_runner(locale: SupportedLocale) -> Runner:
+    global _english_preference_reader_runner
+    if locale is SupportedLocale.ZH_CN:
+        return preference_reader_runner
+    if _english_preference_reader_runner is None:
+        _english_preference_reader_runner = Runner(
+            agent=build_preference_reader_agent(locale),
+            app_name="cineagentv2",
+        )
+    return _english_preference_reader_runner
+
+
+async def get_preferences(
+    request: GetPreferencesRequest,
+    *,
+    user_id: str,
+    session_id: str,
+) -> GetPreferencesResponse:
+    locale = request.content_locale or request.response_locale
+    selected_runner = get_preference_reader_runner(locale)
+    if getattr(selected_runner, "long_term_memory", None) is None:
+        raise RuntimeError("Long-term memory is not configured")
+
+    prompt = (
+        "Recover my explicitly saved cross-project cinematic preferences."
+        if locale is SupportedLocale.EN
+        else "恢复我明确保存的跨项目影视审美偏好。"
+    )
+    with observed_operation(
+        "cineagentv2.preference.load",
+        user_id=user_id,
+        session_id=session_id,
+    ):
+        response = await selected_runner.run(
+            messages=prompt,
+            user_id=user_id,
+            session_id=session_id,
+        )
+        snapshot = PreferenceMemorySnapshot.model_validate_json(response)
+
+    log_event(
+        logger,
+        "preference.load.completed",
+        user_id=user_id,
+        session_id=session_id,
+        found=snapshot.preferences is not None,
+    )
+    return GetPreferencesResponse(
+        status=("found" if snapshot.preferences is not None else "empty"),
+        preferences=snapshot.preferences,
+        session_id=session_id,
+    )
 
 
 async def save_preferences(
@@ -410,6 +476,15 @@ async def dispatch_action(
     if payload.get("action") == "save_preferences":
         request = SavePreferencesRequest.model_validate(payload)
         response = await save_preferences(
+            request,
+            user_id=user_id,
+            session_id=session_id,
+        )
+        return response.model_dump(mode="json")
+
+    if payload.get("action") == "get_preferences":
+        request = GetPreferencesRequest.model_validate(payload)
+        response = await get_preferences(
             request,
             user_id=user_id,
             session_id=session_id,

@@ -1,5 +1,9 @@
-import { FormEvent, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { FormEvent, useEffect, useState } from "react";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Link,
   useNavigate,
@@ -12,7 +16,11 @@ import { api } from "../lib/api";
 import { useBackgroundTasks } from "../lib/backgroundTasks";
 import { useI18n } from "../lib/i18n";
 import { stageLabels } from "../lib/stages";
-import type { AgentPayload } from "../types";
+import type {
+  AgentPayload,
+  CinematicPreferences,
+  GetPreferencesResponse,
+} from "../types";
 
 function splitLines(value: string) {
   return value
@@ -22,8 +30,9 @@ function splitLines(value: string) {
 }
 
 export function DashboardPage() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const { startTask } = useBackgroundTasks();
   const projects = useQuery({
@@ -32,6 +41,17 @@ export function DashboardPage() {
   });
   const [showCreate, setShowCreate] = useState(false);
   const showPreferences = searchParams.get("panel") === "preferences";
+  const preferences = useQuery({
+    queryKey: ["preferences", locale],
+    queryFn: () =>
+      api.action<GetPreferencesResponse>({
+        action: "get_preferences",
+        content_locale: locale,
+      }),
+    enabled: showPreferences,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: 1,
+  });
   const [openId, setOpenId] = useState("");
   const [error, setError] = useState("");
 
@@ -150,13 +170,39 @@ export function DashboardPage() {
       {showPreferences && (
         <PreferencesPanel
           busy={action.isPending}
+          loading={preferences.isLoading}
+          loadError={
+            preferences.error instanceof Error
+              ? preferences.error.message
+              : preferences.error
+                ? t("无法读取长期审美偏好")
+                : ""
+          }
+          preferences={preferences.data?.preferences ?? null}
+          onRetry={() => preferences.refetch()}
           onClose={() => {
             const next = new URLSearchParams(searchParams);
             next.delete("panel");
             setSearchParams(next, { replace: true });
           }}
-          onSubmit={async (payload) => {
-            await action.mutateAsync(payload);
+          onSubmit={async (submittedPreferences) => {
+            const response = await action.mutateAsync({
+              action: "save_preferences",
+              content_locale: locale,
+              preferences: submittedPreferences,
+            });
+            queryClient.setQueryData<GetPreferencesResponse>(
+              ["preferences", locale],
+              {
+                action: "get_preferences",
+                status: "found",
+                preferences: submittedPreferences,
+                session_id: String(
+                  (response as unknown as { session_id?: string })
+                    .session_id || "ui-session",
+                ),
+              },
+            );
             const next = new URLSearchParams(searchParams);
             next.delete("panel");
             setSearchParams(next, { replace: true });
@@ -296,14 +342,22 @@ function CreateProjectPanel({
 
 function PreferencesPanel({
   busy,
+  loading,
+  loadError,
+  preferences,
+  onRetry,
   onClose,
   onSubmit,
 }: {
   busy: boolean;
+  loading: boolean;
+  loadError: string;
+  preferences: CinematicPreferences | null;
+  onRetry: () => void;
   onClose: () => void;
-  onSubmit: (payload: AgentPayload) => Promise<void>;
+  onSubmit: (preferences: CinematicPreferences) => Promise<void>;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const [visualStyle, setVisualStyle] = useState(t("写实电影感"));
   const [pacing, setPacing] = useState(t("慢节奏"));
   const [palette, setPalette] = useState(t("冷蓝色调"));
@@ -311,6 +365,15 @@ function PreferencesPanel({
   const [avoidances, setAvoidances] = useState(
     t("避免血腥画面\n避免快速手持晃动"),
   );
+
+  useEffect(() => {
+    if (!preferences) return;
+    setVisualStyle(preferences.visual_style || "");
+    setPacing(preferences.pacing || "");
+    setPalette(preferences.color_palette || "");
+    setCamera(preferences.camera_movement || "");
+    setAvoidances((preferences.content_avoidances || []).join("\n"));
+  }, [preferences]);
 
   return (
     <div className="drawer-backdrop">
@@ -328,20 +391,30 @@ function PreferencesPanel({
             ×
           </button>
         </header>
-        <form
+        {loading ? (
+          <div className="loading-card">{t("正在读取 Memory…")}</div>
+        ) : loadError ? (
+          <div className="notice error preference-load-error">
+            <p>{loadError}</p>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={onRetry}
+            >
+              {t("重新读取")}
+            </button>
+          </div>
+        ) : (
+          <form
           onSubmit={async (event) => {
             event.preventDefault();
             await onSubmit({
-              action: "save_preferences",
-              content_locale: locale,
-              preferences: {
-                visual_style: visualStyle,
-                pacing,
-                color_palette: palette,
-                aspect_ratio: "16:9",
-                camera_movement: camera,
-                content_avoidances: splitLines(avoidances),
-              },
+              visual_style: visualStyle,
+              pacing,
+              color_palette: palette,
+              aspect_ratio: preferences?.aspect_ratio || "16:9",
+              camera_movement: camera,
+              content_avoidances: splitLines(avoidances),
             });
           }}
         >
@@ -380,7 +453,8 @@ function PreferencesPanel({
               {busy ? t("保存中…") : t("保存到 Memory")}
             </button>
           </div>
-        </form>
+          </form>
+        )}
       </aside>
     </div>
   );

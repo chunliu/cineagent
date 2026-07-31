@@ -20,6 +20,7 @@ SUPPORTED_ACTIONS = frozenset(
         "evaluate_director_plan",
         "generate_storyboards",
         "get_final_video_download",
+        "get_preferences",
         "get_project",
         "get_project_asset_download",
         "list_projects",

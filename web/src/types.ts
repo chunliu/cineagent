@@ -127,4 +127,20 @@ export interface ListProjectsResponse {
   next_cursor: string | null;
 }
 
+export interface CinematicPreferences {
+  visual_style?: string | null;
+  pacing?: string | null;
+  color_palette?: string | null;
+  aspect_ratio?: string | null;
+  camera_movement?: string | null;
+  content_avoidances: string[];
+}
+
+export interface GetPreferencesResponse {
+  action: "get_preferences";
+  status: "found" | "empty";
+  preferences: CinematicPreferences | null;
+  session_id: string;
+}
+
 export type AgentPayload = Record<string, unknown> & { action: string };

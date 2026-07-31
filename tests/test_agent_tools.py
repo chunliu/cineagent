@@ -5,6 +5,11 @@ from types import SimpleNamespace
 import agent_tools
 
 
+def test_get_preferences_is_supported_without_confirmation() -> None:
+    assert "get_preferences" in agent_tools.SUPPORTED_ACTIONS
+    assert "get_preferences" not in agent_tools.PAID_ACTION_CONFIRMATION_FIELDS
+
+
 class FakeToolContext:
     def __init__(self, confirmation=None) -> None:
         self.user_id = "session_user"

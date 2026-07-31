@@ -105,7 +105,7 @@ def build_knowledgebase() -> KnowledgeBase | None:
     )
 
 
-def build_long_term_memory() -> LongTermMemory | None:
+def build_long_term_memory(*, top_k: int = 5) -> LongTermMemory | None:
     project_id = os.getenv("DATABASE_MEM0_PROJECT_ID", "").strip()
     base_url = os.getenv("DATABASE_MEM0_BASE_URL", "").strip()
     if not project_id or not base_url:
@@ -113,7 +113,7 @@ def build_long_term_memory() -> LongTermMemory | None:
     return LongTermMemory(
         backend="mem0",
         app_name="cineagentv2",
-        top_k=5,
+        top_k=top_k,
     )
 
 

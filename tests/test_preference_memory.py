@@ -5,6 +5,7 @@ import pytest
 import action_service as cineagent
 from domain_models import (
     CinematicPreferences,
+    GetPreferencesRequest,
     SavePreferencesRequest,
 )
 
@@ -26,6 +27,24 @@ class FakePreferenceRunner:
         **kwargs,
     ) -> None:
         self.save_calls.append(kwargs)
+
+
+class FakePreferenceReaderRunner:
+    def __init__(
+        self,
+        *,
+        memory_configured: bool,
+        response: str,
+    ) -> None:
+        self.long_term_memory = (
+            object() if memory_configured else None
+        )
+        self.response = response
+        self.run_calls: list[dict] = []
+
+    async def run(self, **kwargs) -> str:
+        self.run_calls.append(kwargs)
+        return self.response
 
 
 def make_request() -> SavePreferencesRequest:
@@ -107,3 +126,91 @@ def test_save_preferences_requires_memory(
 
     assert fake_runner.run_calls == []
     assert fake_runner.save_calls == []
+
+
+def test_get_preferences_returns_structured_memory(
+    monkeypatch,
+) -> None:
+    fake_runner = FakePreferenceReaderRunner(
+        memory_configured=True,
+        response=(
+            '{"preferences":{"visual_style":"写实电影感",'
+            '"pacing":"慢节奏","color_palette":"冷蓝色调",'
+            '"aspect_ratio":"16:9",'
+            '"camera_movement":"固定镜头与缓慢推进",'
+            '"content_avoidances":["避免血腥画面"]}}'
+        ),
+    )
+    monkeypatch.setattr(
+        cineagent,
+        "preference_reader_runner",
+        fake_runner,
+    )
+
+    response = asyncio.run(
+        cineagent.get_preferences(
+            GetPreferencesRequest(action="get_preferences"),
+            user_id="learning_user",
+            session_id="preference-load-session-1",
+        )
+    )
+
+    assert response.status == "found"
+    assert response.preferences is not None
+    assert response.preferences.visual_style == "写实电影感"
+    assert response.preferences.content_avoidances == ["避免血腥画面"]
+    assert fake_runner.run_calls[0]["user_id"] == "learning_user"
+    assert fake_runner.run_calls[0]["session_id"] == (
+        "preference-load-session-1"
+    )
+
+
+def test_get_preferences_returns_empty_without_relevant_memory(
+    monkeypatch,
+) -> None:
+    fake_runner = FakePreferenceReaderRunner(
+        memory_configured=True,
+        response='{"preferences":null}',
+    )
+    monkeypatch.setattr(
+        cineagent,
+        "preference_reader_runner",
+        fake_runner,
+    )
+
+    response = asyncio.run(
+        cineagent.get_preferences(
+            GetPreferencesRequest(action="get_preferences"),
+            user_id="new_user",
+            session_id="preference-load-session-2",
+        )
+    )
+
+    assert response.status == "empty"
+    assert response.preferences is None
+
+
+def test_get_preferences_requires_memory(monkeypatch) -> None:
+    fake_runner = FakePreferenceReaderRunner(
+        memory_configured=False,
+        response='{"preferences":null}',
+    )
+    monkeypatch.setattr(
+        cineagent,
+        "preference_reader_runner",
+        fake_runner,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Long-term memory is not configured",
+    ):
+        asyncio.run(
+            cineagent.get_preferences(
+                GetPreferencesRequest(action="get_preferences"),
+                user_id="learning_user",
+                session_id="preference-load-session-3",
+            )
+        )
+
+    assert fake_runner.run_calls == []
