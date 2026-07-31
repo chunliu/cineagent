@@ -14,8 +14,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any, Sequence
 
@@ -29,6 +31,7 @@ ARCHIVE_JOB_RE = re.compile(
 MAX_ARCHIVE_JOB_BYTES = 64 * 1024
 MAX_VIDEO_BYTES = 500 * 1024 * 1024
 MAX_IMAGE_BYTES = 30 * 1024 * 1024
+TOS_READBACK_DELAYS_SECONDS = (0.0, 0.1, 0.25, 0.5, 1.0, 2.0)
 
 
 class MediaWorkerError(RuntimeError):
@@ -278,16 +281,71 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _matches_sha256_with_retry(path: Path, expected_sha256: str) -> bool:
+    """Allow a TOS FUSE write to become visible before declaring mismatch."""
+
+    for delay_seconds in TOS_READBACK_DELAYS_SECONDS:
+        if delay_seconds:
+            time.sleep(delay_seconds)
+        try:
+            if path.is_file() and sha256_file(path) == expected_sha256:
+                return True
+        except OSError:
+            # A mounted object may briefly disappear while its write or rename
+            # is being committed. Retry before surfacing a stable failure.
+            continue
+    return False
+
+
 def _copy_if_needed(source: Path, destination: Path, sha256: str) -> None:
-    if destination.exists():
-        if destination.is_file() and sha256_file(destination) == sha256:
-            return
+    """Publish a content-addressed artifact through a TOS FUSE mount safely.
+
+    A previous interrupted write can leave a zero-length or partial object at
+    the final content-addressed path. Stage and verify a fresh copy before
+    replacing that recoverable residue. Files whose name does not identify the
+    expected content are never overwritten.
+    """
+
+    if sha256_file(source) != sha256:
         raise MediaWorkerError(
-            f"目标文件已存在但内容不同：{destination.name}"
+            f"源文件哈希校验失败：{source.name}"
         )
 
+    if destination.exists():
+        if destination.is_symlink() or not destination.is_file():
+            raise MediaWorkerError(
+                f"目标路径不是受控普通文件：{destination.name}"
+            )
+        if _matches_sha256_with_retry(destination, sha256):
+            return
+        if sha256[:16] not in destination.name:
+            raise MediaWorkerError(
+                f"目标文件已存在但不属于当前内容：{destination.name}"
+            )
+
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, destination)
+    staging = destination.with_name(
+        f".{destination.name}.{uuid.uuid4().hex}.tmp"
+    )
+    try:
+        shutil.copyfile(source, staging)
+        if not _matches_sha256_with_retry(staging, sha256):
+            raise MediaWorkerError(
+                f"TOS 临时对象完整性校验失败：{destination.name}"
+            )
+
+        staging.replace(destination)
+        if not _matches_sha256_with_retry(destination, sha256):
+            raise MediaWorkerError(
+                f"TOS 目标对象完整性校验失败：{destination.name}"
+            )
+    finally:
+        try:
+            staging.unlink(missing_ok=True)
+        except OSError:
+            # The final artifact result is authoritative; failure to clean an
+            # invisible temporary FUSE entry must not mask it.
+            pass
 
 
 def _resolve_archive_job_path(

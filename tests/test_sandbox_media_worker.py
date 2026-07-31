@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -5,6 +6,10 @@ from subprocess import CompletedProcess
 import pytest
 
 import sandbox_media_worker as worker
+
+
+def _sha256(value: bytes) -> str:
+    return hashlib.sha256(value).hexdigest()
 
 
 def _make_clip(workspace: Path, name: str) -> Path:
@@ -196,6 +201,65 @@ def test_assemble_video_records_local_size_before_tos_copy(
     )
 
     assert result["output"]["size_bytes"] == len(b"assembled-video")
+
+
+def test_copy_if_needed_repairs_mismatched_content_addressed_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(worker, "TOS_READBACK_DELAYS_SECONDS", (0.0,))
+    source_bytes = b"complete-video"
+    source = tmp_path / "source.mp4"
+    source.write_bytes(source_bytes)
+    source_sha256 = _sha256(source_bytes)
+    destination = tmp_path / f"shot_2-{source_sha256[:16]}.mp4"
+    destination.write_bytes(b"interrupted-write")
+
+    worker._copy_if_needed(source, destination, source_sha256)
+
+    assert destination.read_bytes() == source_bytes
+    assert not list(tmp_path.glob(f".{destination.name}.*.tmp"))
+
+
+def test_copy_if_needed_does_not_overwrite_unrelated_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(worker, "TOS_READBACK_DELAYS_SECONDS", (0.0,))
+    source_bytes = b"complete-video"
+    source = tmp_path / "source.mp4"
+    source.write_bytes(source_bytes)
+    destination = tmp_path / "shot_2-unrelated.mp4"
+    destination.write_bytes(b"existing-valid-content")
+
+    with pytest.raises(worker.MediaWorkerError, match="不属于当前内容"):
+        worker._copy_if_needed(source, destination, _sha256(source_bytes))
+
+    assert destination.read_bytes() == b"existing-valid-content"
+
+
+def test_copy_if_needed_keeps_existing_target_when_staging_is_corrupt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(worker, "TOS_READBACK_DELAYS_SECONDS", (0.0,))
+    source_bytes = b"complete-video"
+    source = tmp_path / "source.mp4"
+    source.write_bytes(source_bytes)
+    source_sha256 = _sha256(source_bytes)
+    destination = tmp_path / f"shot_2-{source_sha256[:16]}.mp4"
+    destination.write_bytes(b"interrupted-write")
+
+    def corrupt_copy(_source: Path, target: Path) -> None:
+        target.write_bytes(b"corrupt-staging-object")
+
+    monkeypatch.setattr(worker.shutil, "copyfile", corrupt_copy)
+
+    with pytest.raises(worker.MediaWorkerError, match="临时对象完整性"):
+        worker._copy_if_needed(source, destination, source_sha256)
+
+    assert destination.read_bytes() == b"interrupted-write"
+    assert not list(tmp_path.glob(f".{destination.name}.*.tmp"))
 
 
 def test_archive_video_artifacts_uses_job_file_and_cleans_it(
