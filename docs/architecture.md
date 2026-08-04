@@ -62,8 +62,8 @@ flowchart TB
     Web --> Static["React SPA"]
     Web --> BFF["同域 BFF"]
 
-    Studio --> Server["AgentkitAgentServerApp"]
-    BFF --> Actions["POST /actions/invoke"]
+    Studio -->|"UserPool JWT"| Server["AgentkitAgentServerApp"]
+    BFF -->|"短期 UserPool JWT"| Actions["POST /actions/invoke"]
     Server --> Tool["execute_cineagent_action"]
     Tool --> Core["ActionService"]
     Actions --> Core
@@ -105,7 +105,8 @@ flowchart TB
 ```http
 POST /actions/invoke
 Content-Type: application/json
-user_id: <verified-owner-id>
+Authorization: Bearer <user-pool-id-token>
+user_id: <derived-owner-id>
 session_id: <request-session-id>
 ```
 
@@ -133,8 +134,9 @@ sequenceDiagram
 
     U->>W: 点击允许的操作
     W->>B: POST /api/agent/action
-    B->>B: 校验 Cookie、Origin 和 Zod Schema
-    B->>R: /actions/invoke + 受信任身份头
+    B->>B: 解密 Cookie、校验 Origin 和 Zod Schema
+    B->>R: /actions/invoke + 短期 UserPool JWT
+    R->>R: 校验 JWT，并由 iss + sub 派生 owner ID
     R->>S: 读取状态与 state_version
     R->>R: 校验所有权、阶段、费用确认
     R->>S: 条件写入新状态
@@ -143,8 +145,12 @@ sequenceDiagram
     W->>W: 重新渲染并决定是否轮询
 ```
 
-浏览器不能覆盖 `user_id`、`session_id`、Runtime Endpoint 或鉴权头。
-BFF 为每个请求生成可关联 Trace 的 Session ID。
+浏览器不能覆盖 `user_id`、`session_id`、Runtime Endpoint 或鉴权头。OIDC
+ID Token 只保存在 AES-256-GCM 加密的 `HttpOnly` Session Cookie 中，前端
+JavaScript 无法读取。BFF 为每个请求生成可关联 Trace 的 Session ID；
+Runtime 忽略来访者提供的 `user_id`，并把 JWT 的 `iss + sub` 重新派生为
+相同的不可逆用户 ID。标准 Agent Server 路径和 `/run` 请求体中的用户 ID
+也必须与该身份一致。
 
 ## 6. 状态、Session 与 Memory
 

@@ -570,6 +570,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "agentkit-sdk-python" },
     { name = "httpx" },
+    { name = "joserfc" },
     { name = "mem0ai" },
     { name = "opentelemetry-api" },
     { name = "pydantic" },
@@ -588,6 +589,7 @@ dev = [
 requires-dist = [
     { name = "agentkit-sdk-python", specifier = "==0.8.1" },
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "joserfc", specifier = "==1.7.4" },
     { name = "mem0ai", specifier = ">=1.0.0,<2" },
     { name = "opentelemetry-api", specifier = ">=1.32.1,<=1.37.0" },
     { name = "pydantic", specifier = ">=2.12,<3" },

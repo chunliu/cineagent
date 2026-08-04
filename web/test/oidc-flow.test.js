@@ -14,6 +14,8 @@ vi.mock("../server/oidc.js", () => ({
   exchangeAuthorizationCode: vi.fn(async () => ({
     userId: "user_0123456789abcdef0123456789abcdef",
     displayName: "Test User",
+    runtimeToken: "header.payload.signature.with-sensitive-claims",
+    runtimeTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
   })),
 }));
 

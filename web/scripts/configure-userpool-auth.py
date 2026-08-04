@@ -21,6 +21,7 @@ WEB_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ENV_FILE = WEB_ROOT / ".env.local"
 VEFAAS_CONFIG = WEB_ROOT / ".vefaas" / "config.json"
 MANAGED_KEYS = {
+    "AGENTKIT_RUNTIME_AUTH_MODE",
     "CINEAGENT_OIDC_ALLOWED_CLIENT_ID",
     "CINEAGENT_OIDC_CLIENT_ID",
     "CINEAGENT_OIDC_CLIENT_SECRET",
@@ -227,6 +228,7 @@ def main() -> None:
     )
 
     managed = {
+        "AGENTKIT_RUNTIME_AUTH_MODE": "custom_jwt",
         "CINEAGENT_OIDC_ALLOWED_CLIENT_ID": resolved_client_id,
         "CINEAGENT_OIDC_CLIENT_ID": resolved_client_id,
         "CINEAGENT_OIDC_CLIENT_SECRET": client.client_secret or "",

@@ -45,3 +45,15 @@ def test_callback_registration_values_are_idempotent():
     callback = "https://web.example/api/auth/callback"
     assert MODULE._append_once([callback], callback) == [callback]
     assert MODULE._append_once([], callback) == [callback]
+
+
+def test_runtime_auth_mode_is_managed_as_custom_jwt(tmp_path):
+    env_file = tmp_path / ".env.local"
+    values = {key: "placeholder" for key in MODULE.MANAGED_KEYS}
+    values["AGENTKIT_RUNTIME_AUTH_MODE"] = "custom_jwt"
+
+    MODULE._write_env(env_file, [], values)
+
+    content = env_file.read_text(encoding="utf-8")
+    assert 'AGENTKIT_RUNTIME_AUTH_MODE="custom_jwt"' in content
+    assert env_file.stat().st_mode & 0o777 == 0o600

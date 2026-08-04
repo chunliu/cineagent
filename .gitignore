@@ -52,7 +52,8 @@ local_state/
 
 # AgentKit local state and environment-specific deployment configuration
 .agentkit/
-/agentkit.yaml
+/agentkit*.yaml
+!/agentkit.example.yaml
 
 # Private deployment and validation records. Keep the adjacent *.example.md
 # files in Git as reusable public templates.

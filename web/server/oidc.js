@@ -122,6 +122,12 @@ export async function exchangeAuthorizationCode(request, transaction) {
   if (!claims?.sub || !claims.iss) {
     throw new Error("OIDC ID token is missing required identity claims");
   }
+  if (
+    typeof tokens.id_token !== "string" ||
+    !Number.isInteger(claims.exp)
+  ) {
+    throw new Error("OIDC ID token is missing Runtime identity data");
+  }
   const displayName =
     claims.name ||
     claims.preferred_username ||
@@ -141,6 +147,8 @@ export async function exchangeAuthorizationCode(request, transaction) {
   return {
     userId: runtimeUserId(String(claims.iss), String(claims.sub)),
     displayName: String(displayName),
+    runtimeToken: tokens.id_token,
+    runtimeTokenExpiresAt: claims.exp,
     ...(avatarUrl ? { avatarUrl } : {}),
   };
 }

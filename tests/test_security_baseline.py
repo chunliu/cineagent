@@ -2,6 +2,7 @@ import json
 
 from scripts.security_baseline import (
     EXPECTED_DEPENDENCIES,
+    ROOT,
     _dependency_findings,
     _is_forbidden_tracked,
     _scan_text,
@@ -12,6 +13,7 @@ from scripts.verify_apig_timeout import select_named_route, verify_route_payload
 def test_stable_dependencies_are_exactly_pinned() -> None:
     assert EXPECTED_DEPENDENCIES == {
         "agentkit-sdk-python": "0.8.1",
+        "joserfc": "1.7.4",
         "veadk-python": "1.0.9",
     }
     assert _dependency_findings() == []
@@ -86,3 +88,13 @@ def test_apig_timeout_guard_rejects_missing_named_route() -> None:
         assert "found 0" in str(exc)
     else:
         raise AssertionError("missing route must fail closed")
+
+
+def test_public_runtime_template_requires_custom_jwt() -> None:
+    template = (ROOT / "agentkit.example.yaml").read_text(encoding="utf-8")
+    web_env = (ROOT / "web/.env.example").read_text(encoding="utf-8")
+
+    assert "runtime_auth_type: custom_jwt" in template
+    assert "runtime_jwt_discovery_url:" in template
+    assert "CINEAGENT_RUNTIME_IDENTITY_MODE: oidc_jwt" in template
+    assert "AGENTKIT_RUNTIME_AUTH_MODE=custom_jwt" in web_env

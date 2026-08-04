@@ -21,6 +21,20 @@ function runtimeUrl() {
   return endpoint.toString();
 }
 
+function runtimeAuthorization(session) {
+  const mode = process.env.AGENTKIT_RUNTIME_AUTH_MODE || "key_auth";
+  if (mode === "custom_jwt") {
+    if (!session?.runtimeToken) {
+      throw new HttpError(401, "登录凭证已过期，请重新登录");
+    }
+    return `Bearer ${session.runtimeToken}`;
+  }
+  if (mode !== "key_auth") {
+    throw new Error("Unsupported AGENTKIT_RUNTIME_AUTH_MODE");
+  }
+  return `Bearer ${requiredEnv("AGENTKIT_RUNTIME_API_KEY")}`;
+}
+
 export function safeRuntimeErrorDetail(body) {
   if (typeof body?.detail === "string") {
     return { message: body.detail };
@@ -71,7 +85,7 @@ export async function invokeRuntime(payload, session, userId) {
     response = await fetch(runtimeUrl(), {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${requiredEnv("AGENTKIT_RUNTIME_API_KEY")}`,
+        Authorization: runtimeAuthorization(session),
         "Content-Type": "application/json",
         user_id: userId,
         session_id: sessionId,

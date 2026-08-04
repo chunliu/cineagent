@@ -8,6 +8,10 @@ common:
   dependencies_file: requirements.txt
   runtime_envs:
     LOGGING_LEVEL: INFO
+    CINEAGENT_RUNTIME_IDENTITY_MODE: oidc_jwt
+    CINEAGENT_OIDC_ISSUER: <your-user-pool-issuer>
+    CINEAGENT_OIDC_CLIENT_ID: <your-user-pool-client-id>
+    CINEAGENT_OIDC_DISCOVERY_URL: <your-user-pool-discovery-url>
     DATABASE_VIKING_COLLECTION: <your-knowledge-collection>
     DATABASE_VIKING_PROJECT: default
     DATABASE_VIKING_REGION: cn-beijing
@@ -38,10 +42,10 @@ launch_types:
     runtime_id: Auto
     runtime_name: cineagentv2
     runtime_role_name: <your-runtime-service-role>
-    runtime_auth_type: key_auth
-    runtime_apikey_name: <your-runtime-api-key-name>
-    runtime_apikey: ''
-    runtime_jwt_allowed_clients: []
+    runtime_auth_type: custom_jwt
+    runtime_jwt_discovery_url: <your-user-pool-discovery-url>
+    runtime_jwt_allowed_clients:
+      - <your-user-pool-client-id>
     runtime_endpoint: ''
     runtime_bindings:
       knowledge_id: <your-agentkit-knowledge-id>

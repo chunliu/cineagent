@@ -1,4 +1,6 @@
 import {
+  createCipheriv,
+  createDecipheriv,
   createHash,
   createHmac,
   randomBytes,
@@ -26,6 +28,57 @@ function sign(value, secret) {
   return createHmac("sha256", secret)
     .update(value)
     .digest("base64url");
+}
+
+function encryptionKey() {
+  return createHash("sha256").update(sessionSecret()).digest();
+}
+
+function sealSession(value) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  cipher.setAAD(Buffer.from("cineagent-session-v2", "utf8"));
+  const ciphertext = Buffer.concat([
+    cipher.update(JSON.stringify(value), "utf8"),
+    cipher.final(),
+  ]);
+  return [
+    "v2",
+    iv.toString("base64url"),
+    ciphertext.toString("base64url"),
+    cipher.getAuthTag().toString("base64url"),
+  ].join(".");
+}
+
+function unsealSession(token) {
+  if (typeof token !== "string" || token.length > 3800) return null;
+  const [version, ivValue, ciphertextValue, tagValue, extra] =
+    token.split(".");
+  if (
+    version !== "v2" ||
+    !ivValue ||
+    !ciphertextValue ||
+    !tagValue ||
+    extra
+  ) {
+    return null;
+  }
+  try {
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      encryptionKey(),
+      Buffer.from(ivValue, "base64url"),
+    );
+    decipher.setAAD(Buffer.from("cineagent-session-v2", "utf8"));
+    decipher.setAuthTag(Buffer.from(tagValue, "base64url"));
+    const plaintext = Buffer.concat([
+      decipher.update(Buffer.from(ciphertextValue, "base64url")),
+      decipher.final(),
+    ]).toString("utf8");
+    return JSON.parse(plaintext);
+  } catch {
+    return null;
+  }
 }
 
 function sessionSecret() {
@@ -124,13 +177,31 @@ export function createSessionToken(
   const userId = identity.userId;
   const displayName = identity?.displayName;
   const avatarUrl = identity?.avatarUrl;
-  return createSignedToken({
+  const runtimeToken = identity?.runtimeToken;
+  const runtimeTokenExpiresAt = identity?.runtimeTokenExpiresAt;
+  if (
+    runtimeToken !== undefined &&
+    (typeof runtimeToken !== "string" ||
+      runtimeToken.length < 32 ||
+      runtimeToken.length > 3072 ||
+      !Number.isInteger(runtimeTokenExpiresAt) ||
+      runtimeTokenExpiresAt <= nowSeconds)
+  ) {
+    throw new Error("Invalid Runtime identity token");
+  }
+  const expiresAt = runtimeToken
+    ? Math.min(nowSeconds + ttl, runtimeTokenExpiresAt)
+    : nowSeconds + ttl;
+  return sealSession({
     sid: randomBytes(16).toString("base64url"),
     userId,
     ...(displayName ? { displayName: String(displayName).slice(0, 128) } : {}),
     ...(avatarUrl ? { avatarUrl: String(avatarUrl).slice(0, 512) } : {}),
+    ...(runtimeToken
+      ? { runtimeToken, runtimeTokenExpiresAt }
+      : {}),
     iat: nowSeconds,
-    exp: nowSeconds + ttl,
+    exp: expiresAt,
   });
 }
 
@@ -138,7 +209,7 @@ export function verifySessionToken(
   token,
   nowSeconds = Math.floor(Date.now() / 1000),
 ) {
-  const value = verifySignedToken(token, 2048);
+  const value = unsealSession(token);
   if (value) {
     if (
       typeof value.sid !== "string" ||
@@ -148,6 +219,10 @@ export function verifySessionToken(
         typeof value.displayName !== "string") ||
       (value.avatarUrl !== undefined &&
         typeof value.avatarUrl !== "string") ||
+      (value.runtimeToken !== undefined &&
+        (typeof value.runtimeToken !== "string" ||
+          !Number.isInteger(value.runtimeTokenExpiresAt) ||
+          value.runtimeTokenExpiresAt <= nowSeconds)) ||
       !Number.isInteger(value.iat) ||
       !Number.isInteger(value.exp) ||
       value.exp <= nowSeconds ||
@@ -183,6 +258,9 @@ export function sessionCookie(token, request) {
   const ttl = Number(
     process.env.CINEAGENT_UI_COOKIE_TTL_SECONDS || "28800",
   );
+  if (Buffer.byteLength(token, "utf8") > 3800) {
+    throw new Error("Encrypted session exceeds the browser cookie limit");
+  }
   return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly${secureCookieAttribute(request)}; SameSite=Strict; Max-Age=${ttl}`;
 }
 

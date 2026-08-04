@@ -45,6 +45,26 @@ describe("BFF authentication", () => {
     });
   });
 
+  it("encrypts the short-lived Runtime token and caps the UI session", () => {
+    const runtimeToken = "header.payload.signature.with-sensitive-claims";
+    const token = createSessionToken(
+      {
+        userId: "user_0123456789abcdef0123456789abcdef",
+        runtimeToken,
+        runtimeTokenExpiresAt: 1600,
+      },
+      1000,
+    );
+
+    expect(token).not.toContain(runtimeToken);
+    expect(verifySessionToken(token, 1001)).toMatchObject({
+      runtimeToken,
+      runtimeTokenExpiresAt: 1600,
+      exp: 1600,
+    });
+    expect(verifySessionToken(token, 1600)).toBeNull();
+  });
+
   it("signs short-lived OIDC transactions and derives opaque identities", () => {
     const transaction = createOidcTransactionToken(
       {

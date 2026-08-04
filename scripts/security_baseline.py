@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_DEPENDENCIES = {
     "agentkit-sdk-python": "0.8.1",
+    "joserfc": "1.7.4",
     "veadk-python": "1.0.9",
 }
 FORBIDDEN_TRACKED_PATHS = {

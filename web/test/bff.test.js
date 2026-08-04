@@ -26,7 +26,7 @@ describe("veFaaS BFF routes", () => {
     process.env.CINEAGENT_UI_COOKIE_TTL_SECONDS = "28800";
     process.env.AGENTKIT_RUNTIME_ENDPOINT =
       "https://runtime.example.test";
-    process.env.AGENTKIT_RUNTIME_API_KEY = "runtime-secret";
+    process.env.AGENTKIT_RUNTIME_AUTH_MODE = "custom_jwt";
   });
 
   afterEach(() => {
@@ -35,13 +35,13 @@ describe("veFaaS BFF routes", () => {
       "CINEAGENT_UI_SESSION_SECRET",
       "CINEAGENT_UI_COOKIE_TTL_SECONDS",
       "AGENTKIT_RUNTIME_ENDPOINT",
-      "AGENTKIT_RUNTIME_API_KEY",
+      "AGENTKIT_RUNTIME_AUTH_MODE",
     ]) {
       delete process.env[name];
     }
   });
 
-  it("uses authenticated Runtime identity and keeps the API key server-side", async () => {
+  it("uses the authenticated UserPool JWT for Runtime access", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -55,6 +55,8 @@ describe("veFaaS BFF routes", () => {
     );
     const token = createSessionToken({
       userId: "user_0123456789abcdef0123456789abcdef",
+      runtimeToken: "header.payload.signature.with-sensitive-claims",
+      runtimeTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
     });
     const request = postRequest(
       "https://ui.example.test/api/agent/action",
@@ -73,13 +75,15 @@ describe("veFaaS BFF routes", () => {
       "user_0123456789abcdef0123456789abcdef",
     );
     expect(init.headers.session_id).toMatch(/^ui-/);
-    expect(init.headers.Authorization).toBe("Bearer runtime-secret");
+    expect(init.headers.Authorization).toBe(
+      "Bearer header.payload.signature.with-sensitive-claims",
+    );
     expect(JSON.parse(init.body)).toEqual({
       action: "list_projects",
       limit: 50,
       response_locale: "zh-CN",
     });
-    expect(await response.text()).not.toContain("runtime-secret");
+    expect(await response.text()).not.toContain("sensitive-claims");
   });
 
   it("rejects unauthenticated actions", async () => {
@@ -108,6 +112,8 @@ describe("veFaaS BFF routes", () => {
     );
     const token = createSessionToken({
       userId: "user_0123456789abcdef0123456789abcdef",
+      runtimeToken: "header.payload.signature.with-sensitive-claims",
+      runtimeTokenExpiresAt: Math.floor(Date.now() / 1000) + 3600,
     });
     const response = await invokeAction(
       postRequest(

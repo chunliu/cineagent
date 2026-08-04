@@ -12,8 +12,9 @@ flowchart LR
     UserPool["UserPool OIDC"] --> BFF
 ```
 
-浏览器不会接触 UserPool Client Secret、Runtime API Key、TOS 凭据、用户
-原始 OIDC `sub` 或模型临时 URL。
+浏览器 JavaScript 不会接触 UserPool Client Secret、UserPool ID Token、
+TOS 凭据、用户原始 OIDC `sub` 或模型临时 URL。短期 ID Token 只存在于
+服务端生成的 AES-256-GCM 加密 `HttpOnly` Cookie 中。
 
 ## 功能
 
@@ -99,9 +100,12 @@ uv run python web/scripts/configure-userpool-auth.py \
 BFF 的安全规则：
 
 - 登录事务校验 OAuth state、nonce、PKCE、issuer、签名和 audience；
+- BFF 使用短期 UserPool ID Token 调用 Custom JWT Runtime，不保存长期
+  Runtime API Key；
 - 写请求必须通过同源 `Origin` 检查；
 - Zod 使用严格 Schema，拒绝额外身份或 Endpoint 字段；
 - 将 `issuer + sub` 哈希为稳定、不可逆的 Runtime 用户 ID；
+- Runtime 重复校验 JWT，并拒绝 Path、Body 或 Header 中不一致的用户 ID；
 - 每次请求生成 `ui-<session>-<request>` Runtime session ID；
 - 付费字段只接受当前确认框产生的字面值 `true`；
 - 日志只记录 request ID、Action、状态和耗时。

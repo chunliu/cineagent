@@ -36,8 +36,8 @@ flowchart LR
 - veFaaS Web Application 和 API Gateway；
 - 多副本环境所需的 PostgreSQL/MySQL Session 数据库（可选）。
 
-不要把 Runtime API Key、AK/SK、OIDC Client Secret 或真实资源标识写入
-仓库。
+不要把旧 Runtime API Key、AK/SK、OIDC Client Secret、UserPool Token
+或真实资源标识写入仓库。
 
 ## 3. 发布前验证
 
@@ -85,6 +85,10 @@ TOS_ENDPOINT
 TOS_ACCESS_KEY
 TOS_SECRET_KEY
 CINEAGENT_SESSION_DB_URL
+CINEAGENT_RUNTIME_IDENTITY_MODE=oidc_jwt
+CINEAGENT_OIDC_ISSUER
+CINEAGENT_OIDC_CLIENT_ID
+CINEAGENT_OIDC_DISCOVERY_URL
 ```
 
 图片或视频 Key 可以按代码中的回退规则复用文本模型 Key，但生产环境更
@@ -99,6 +103,19 @@ CINEAGENT_SESSION_DB_URL
 - Runtime IAM Role；
 - 环境变量和健康检查。
 
+正式 Runtime 必须使用 UserPool Custom JWT：
+
+```yaml
+runtime_auth_type: custom_jwt
+runtime_jwt_discovery_url: https://<user-pool-domain>/.well-known/openid-configuration
+runtime_jwt_allowed_clients:
+  - <user-pool-client-id>
+```
+
+`DiscoveryUrl` 和 Allowed Client 必须与 Web OIDC Client 完全一致。鉴权类型
+不能在现有 Runtime 上原地修改时，创建新的 Custom JWT Runtime，完成
+Web 切换和冒烟后保留旧 Runtime 作为限时回滚点。
+
 ## 5. 发布 AgentKit Runtime
 
 ```bash
@@ -107,15 +124,15 @@ uv run agentkit launch
 uv run agentkit status
 ```
 
-保存 Runtime ID、镜像版本和 Endpoint 到本地部署记录。若 CLI 将 API Key
-写入 YAML，立即转存到密码管理器或受忽略的 `.env`，并清空 YAML 字段。
+保存 Runtime ID、镜像版本和 Endpoint 到本地部署记录。Custom JWT
+Runtime 不生成长期 Runtime API Key。
 
 设置本地只读冒烟变量：
 
 ```bash
 export CINEAGENT_ENDPOINT='https://<runtime-endpoint>'
-read -s 'CINEAGENT_API_KEY?Runtime API Key: '
-export CINEAGENT_API_KEY
+read -s 'CINEAGENT_ID_TOKEN?Short-lived UserPool ID Token: '
+export CINEAGENT_ID_TOKEN
 echo
 ```
 
@@ -123,16 +140,16 @@ echo
 
 ```bash
 curl -sS "$CINEAGENT_ENDPOINT/health" \
-  -H "Authorization: Bearer $CINEAGENT_API_KEY"
+  -H "Authorization: Bearer $CINEAGENT_ID_TOKEN"
 
 curl -sS "$CINEAGENT_ENDPOINT/list-apps" \
-  -H "Authorization: Bearer $CINEAGENT_API_KEY"
+  -H "Authorization: Bearer $CINEAGENT_ID_TOKEN"
 
 curl -sS \
   -X POST "$CINEAGENT_ENDPOINT/actions/invoke" \
-  -H "Authorization: Bearer $CINEAGENT_API_KEY" \
+  -H "Authorization: Bearer $CINEAGENT_ID_TOKEN" \
   -H 'Content-Type: application/json' \
-  -H 'user_id: deployment_smoke_user' \
+  -H 'user_id: <sha256-derived-user-id>' \
   -H 'session_id: deployment-smoke-list' \
   --data '{"action":"list_projects","limit":20}'
 ```
@@ -150,7 +167,7 @@ Web 的服务端环境变量：
 
 ```text
 AGENTKIT_RUNTIME_ENDPOINT
-AGENTKIT_RUNTIME_API_KEY
+AGENTKIT_RUNTIME_AUTH_MODE=custom_jwt
 CINEAGENT_UI_SESSION_SECRET
 CINEAGENT_UI_COOKIE_TTL_SECONDS=28800
 CINEAGENT_PUBLIC_BASE_URL
@@ -164,7 +181,9 @@ CINEAGENT_OIDC_SCOPES=openid profile email
 CINEAGENT_OIDC_HTTP_TIMEOUT_SECONDS=10
 ```
 
-任何敏感值都不能使用 `VITE_` 前缀，否则可能进入浏览器构建产物。
+任何敏感值都不能使用 `VITE_` 前缀，否则可能进入浏览器构建产物。旧
+`AGENTKIT_RUNTIME_API_KEY` 只用于本地兼容尚未迁移的 key-auth Runtime，
+正式部署应删除。
 
 配置 UserPool：
 
