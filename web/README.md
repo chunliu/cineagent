@@ -152,6 +152,26 @@ npx @volcengine/vefaas-cli@0.3.1 deploy \
 AdvancedSetting.TimeoutSetting.Enable=false
 ```
 
+优先通过 veFaaS CLI 回读并筛选当前 Web Route，在仓库根目录执行门禁：
+
+```bash
+WEB_GATEWAY_ID='<gateway-id>'
+WEB_ROUTE_NAME='<route-name>'
+
+npx --yes @volcengine/vefaas-cli@0.3.1 gateway routes \
+  --gateway-id "$WEB_GATEWAY_ID" \
+  --region cn-beijing \
+  -o json \
+  | uv run python scripts/verify_apig_timeout.py \
+      --route-name "$WEB_ROUTE_NAME"
+```
+
+也可以校验控制台或正式 OpenAPI 回读的完整 Route JSON：
+
+```bash
+uv run python scripts/verify_apig_timeout.py /path/to/private-route.json
+```
+
 函数 Request Timeout 与路由 Timeout 是两个独立配置。路由若误设为极短
 时间，即使函数允许 300 秒，也会出现 504。每次部署后都必须读取路由配置
 验收。

@@ -13,10 +13,11 @@
     "start": "node server/start.js",
     "build": "tsc -b && vite build",
     "build:vefaas": "npm run build && node scripts/build-vefaas.mjs",
+    "audit:production": "node scripts/audit-production.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "check": "npm run test && npm run build"
+    "check": "npm run audit:production && npm run test && npm run build"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.20",

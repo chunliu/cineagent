@@ -25,6 +25,7 @@
 ## 每次发布前
 
 ```bash
+uv run python scripts/security_baseline.py --include-history
 uv run pytest -q
 
 cd web
@@ -47,6 +48,21 @@ git ls-files \
 4. 从干净 clone 重新构建；
 5. 确认示例只包含逻辑名称和占位符；
 6. 为发布打不可变 tag，并保留构建来源。
+
+`scripts/security_baseline.py` 会以失败关闭方式检查：
+
+- 私有部署文件是否意外进入 Git；
+- 跟踪文件和 Git 历史中的高置信度凭据模式；
+- AgentKit SDK 与 veADK 是否仍按已验收版本精确锁定；
+- `pyproject.toml`、`requirements.txt` 和 `uv.lock` 是否一致。
+
+扫描器只报告文件或 Commit 与问题类别，不回显命中的凭据值。它不能替代
+凭据轮换、专用秘密扫描器或发布前人工审阅。
+
+`npm run check` 会先执行生产依赖审计。唯一的自动例外是
+`SECURITY.md` 已记录的 React Router RSC 专用公告；审计脚本会同时验证
+项目没有 RSC 包、`use server` 或不稳定 RSC 入口。出现任何其他公告仍会
+失败。
 
 ## Git 历史
 

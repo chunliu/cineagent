@@ -43,6 +43,7 @@ flowchart LR
 
 ```bash
 uv sync --native-tls
+uv run python scripts/security_baseline.py --include-history
 uv run pytest -q
 
 cd web
@@ -217,7 +218,43 @@ Native Node.js 20，监听 `_FAAS_RUNTIME_PORT`。
 设置为 0.3 秒、导致所有 `/api/agent/action` 返回 504 的情况。每次重新
 部署或更新路由后都要重新读取配置确认，而不是只检查函数的 300 秒超时。
 
-## 8. 云端验收
+优先通过 veFaaS CLI 回读并筛选当前 Web Route，再直接执行自动门禁：
+
+```bash
+WEB_GATEWAY_ID='<gateway-id>'
+WEB_ROUTE_NAME='<route-name>'
+
+npx --yes @volcengine/vefaas-cli@0.3.1 gateway routes \
+  --gateway-id "$WEB_GATEWAY_ID" \
+  --region cn-beijing \
+  -o json \
+  | uv run python scripts/verify_apig_timeout.py \
+      --route-name "$WEB_ROUTE_NAME"
+```
+
+命令没有选中 Route 时，校验器会因输入为空而失败。也可以将控制台或正式
+OpenAPI 返回的完整 Route JSON 保存到受 Git 忽略的临时文件，再执行：
+
+```bash
+uv run python scripts/verify_apig_timeout.py /path/to/private-route.json
+```
+
+校验器必须找到 `AdvancedSetting.TimeoutSetting` 且要求 `Enable` 严格为
+`false`。字段缺失时也会失败，不能把未知状态解释成安全默认值。
+
+## 8. Runtime 契约基线
+
+公开 Runtime Action、标准端点、`ProjectState` 字段和状态枚举固定在：
+
+```text
+contracts/runtime-action-v1.json
+```
+
+依赖升级或 Runtime 重构必须先运行 `tests/test_contract_baseline.py`。有意
+修改公开契约时，应创建新的契约版本并写明兼容和迁移策略，不能直接改写
+既有版本来让测试通过。
+
+## 9. 云端验收
 
 先执行免费冒烟：
 
@@ -239,7 +276,7 @@ Native Node.js 20，监听 `_FAAS_RUNTIME_PORT`。
 - Sandbox 拼接；
 - 播放/下载 MP4、Manifest 和评测结果。
 
-## 9. 回滚
+## 10. 回滚
 
 - Web：将流量切回上一已验收的 veFaaS Revision；
 - Runtime：恢复上一已验收镜像和 AgentKit 配置；

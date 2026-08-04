@@ -44,7 +44,7 @@ wheels = [
 
 [[package]]
 name = "agentkit-sdk-python"
-version = "0.8.0"
+version = "0.8.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "a2a-sdk" },
@@ -72,9 +72,9 @@ dependencies = [
     { name = "volcengine" },
     { name = "websocket-client" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/75/fc/3452e951f842db89fe62a0deefecbbbce92a57d9b42cd040f26df04919de/agentkit_sdk_python-0.8.0.tar.gz", hash = "sha256:cfeb3b91f6f4afe9e47c5de78eab3a99d0320c125272f0d05d9d67a7f724f869", size = 563318, upload-time = "2026-07-16T14:52:06.146Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/67/c4/83bf97481bb804c9f02aeece7b9fb5bb8715642ab1da1ad7abb46e8f58f3/agentkit_sdk_python-0.8.1.tar.gz", hash = "sha256:cfeb8fffdeba4c08a7112cf60f5abe608d4b06829f070dfe7d0d97eb8ff6c2f3", size = 564262, upload-time = "2026-07-30T02:42:53.277Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/92/89/53f809b2564e63651d1f191370fcfd1dcb59e85288557bcab1af8860cf44/agentkit_sdk_python-0.8.0-py3-none-any.whl", hash = "sha256:499b0ab128d2c6b2da30e9c5d636ab004902c6769a037b8b04f6a12daec7e4ea", size = 757360, upload-time = "2026-07-16T14:52:04.2Z" },
+    { url = "https://files.pythonhosted.org/packages/78/75/09f080ab673f88e07c8380b11498d72b4218e74ca04d81ecbcc3ca7fcfdb/agentkit_sdk_python-0.8.1-py3-none-any.whl", hash = "sha256:7e0eeb7ba611d50012aa4fafe5b3bca0d045503be1bc4e8b12c2507ae7d0a2b0", size = 758211, upload-time = "2026-07-30T02:42:51.838Z" },
 ]
 
 [[package]]
@@ -586,7 +586,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agentkit-sdk-python", specifier = ">=0.8.0" },
+    { name = "agentkit-sdk-python", specifier = "==0.8.1" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "mem0ai", specifier = ">=1.0.0,<2" },
     { name = "opentelemetry-api", specifier = ">=1.32.1,<=1.37.0" },
@@ -594,7 +594,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "starlette", specifier = ">=1,<2" },
     { name = "tos", specifier = ">=2.8.7,<3" },
-    { name = "veadk-python", specifier = ">=1.0.8" },
+    { name = "veadk-python", specifier = "==1.0.9" },
 ]
 
 [package.metadata.requires-dev]
@@ -3568,7 +3568,7 @@ wheels = [
 
 [[package]]
 name = "veadk-python"
-version = "1.0.8"
+version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "a2a-sdk" },
@@ -3602,9 +3602,9 @@ dependencies = [
     { name = "websockets" },
     { name = "wrapt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/93/c2/bb450b49745c9404256f4795c6c1114b8a4e43bd348a1f78c090ec97b96b/veadk_python-1.0.8.tar.gz", hash = "sha256:428db1b4b37cb8ad67aff16ac51dd923ea0eb9c010ca42ae50a1ae66aac341b6", size = 59268148, upload-time = "2026-07-23T08:55:22.832Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/30/fa/86e6e86e7b75fdb586949ce649a2a22629d584f8df0c3255a1d5af18a8e8/veadk_python-1.0.9.tar.gz", hash = "sha256:3ccae08a75b03be645cb3cefddae056eb8caa2d19b59298a20654167e5fb1ddb", size = 59408604, upload-time = "2026-07-26T11:15:10.196Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/52/2b058009d21733df0956e3d5d1f3d2ccce75d539fdc75f7b3f9e5164af14/veadk_python-1.0.8-py3-none-any.whl", hash = "sha256:2f80e418376c029e8b84922d38ccf1bd032fe87ccb8f05526113ab2974a09737", size = 1977194, upload-time = "2026-07-23T08:55:20.233Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/42/406cbc8a374fce39ce27c76b9ec49009c660b3f789b38f88cfadd9e2dc2c/veadk_python-1.0.9-py3-none-any.whl", hash = "sha256:0fa01a2376cf9d4833be6cbc19b47589f81467b983eec0244621b6d07c772552", size = 2032777, upload-time = "2026-07-26T11:15:07.801Z" },
 ]
 
 [[package]]
